@@ -1,0 +1,4 @@
+# Keep LF everywhere so scripts run on Linux even when the release tarball is built on Windows.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
