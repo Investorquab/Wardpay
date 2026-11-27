@@ -74,12 +74,13 @@ export async function runAttack(
   keys: DemoKeys,
   kind: AttackId,
   registeredPayTo: Address,
+  payerId: string = cfg.payerId,
 ) {
   const now = Math.floor(Date.now() / 1000);
   const base: Terms = {
     vendor: keys.vendorOwner,
     invoiceId: `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomUUID().slice(0, 4).toUpperCase()}`,
-    payer: cfg.payerId,
+    payer: payerId,
     amountCents: 10n,
     chainId: cfg.payChainId,
     token: cfg.payToken,

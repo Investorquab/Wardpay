@@ -3,6 +3,7 @@ import { getAddress } from 'viem';
 import { viemChainAccess } from './chain';
 import { config } from './config';
 import { db } from './db';
+import { readCookie, SESSION_COOKIE } from './http';
 import { Wardpay } from './services';
 
 const g = globalThis as unknown as { __wardpay?: Wardpay; __wardpayHsp?: HspClient };
@@ -37,4 +38,15 @@ export function termsDomain() {
     chainId: cfg.registryChainId,
     verifyingContract: cfg.registryAddress ?? getAddress('0x0000000000000000000000000000000000000000'),
   };
+}
+
+/** The wallet signed in on this request, or null. */
+export function actor(request: Request) {
+  return wardpay().payers.sessionWallet(readCookie(request, SESSION_COOKIE));
+}
+
+/** Set or clear the session cookie. Secure whenever the site is served over HTTPS. */
+export function sessionCookie(token: string | null, maxAge = 0): string {
+  const secure = config().publicUrl.startsWith('https://') ? '; Secure' : '';
+  return `${SESSION_COOKIE}=${token ?? ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? maxAge : 0}${secure}`;
 }

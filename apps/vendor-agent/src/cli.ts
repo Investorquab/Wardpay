@@ -5,10 +5,11 @@ import { readEnv, VendorAgent } from './agent.js';
 
 const HELP = `wardpay-vendor: your billing agent for customers who pay through Wardpay
 
-  wardpay-vendor send --invoice INV-42 --amount 120.00 --memo "November hosting" [--days 14]
+  wardpay-vendor send --invoice INV-42 --amount 120.00 --memo "November hosting" [--days 14] [--to <payer-id>]
   wardpay-vendor check <wardpay-invoice-id>
 
-Environment: WARDPAY_URL, VENDOR_OWNER, VENDOR_AGENT_KEY (see .env.example).
+Environment: WARDPAY_URL, VENDOR_OWNER, VENDOR_AGENT_KEY, optional WARDPAY_CUSTOMER (see .env.example).
+--to (or WARDPAY_CUSTOMER) is the customer's payer ID, shown in their Wardpay.
 The payout address always comes from the PayeeRegistry, never from this command.`;
 
 async function main() {
@@ -19,6 +20,7 @@ async function main() {
       amount: { type: 'string' },
       memo: { type: 'string', default: '' },
       days: { type: 'string' },
+      to: { type: 'string' },
       'pay-to-override': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -39,6 +41,7 @@ async function main() {
       amountUsd: values.amount,
       memo: values.memo ?? '',
       ...(values.days ? { expiresInDays: Number(values.days) } : {}),
+      ...(values.to ? { customer: values.to } : {}),
       ...(override ? { payToOverride: getAddress(override) } : {}),
     });
     if (r.accepted)

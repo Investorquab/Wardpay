@@ -12,7 +12,7 @@ import { getAddress, isAddressEqual } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WardpayConfig } from '../src/server/config';
-import { migrate, openDb } from '../src/server/db';
+import { MIGRATIONS, migrate, openDb } from '../src/server/db';
 import { type ChainAccess, UserError, Wardpay } from '../src/server/services';
 
 const USDC = getAddress('0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6');
@@ -40,10 +40,12 @@ const cfg: WardpayConfig = {
   merchantName: 'Wardpay',
   payerId: 'acme-studio',
   payerName: 'Acme Studio',
+  payerOpen: true,
+  payerWallets: [],
   maxFeeCents: 50n,
   dataDir: '',
   demoAttackerKey: null,
-  publicUrl: '',
+  publicUrl: 'https://wardpay.test',
 };
 
 class FakeChain implements ChainAccess {
@@ -99,8 +101,8 @@ async function body(t: Terms, by = agent) {
   );
 }
 
-async function payInFull(invoiceId: string) {
-  const start = await wp.startPayment(invoiceId, payer.address);
+async function payInFull(invoiceId: string, actor: `0x${string}` | null = null) {
+  const start = await wp.startPayment(invoiceId, payer.address, actor);
   const s = start.signable as { domain: unknown; types: unknown; message: Record<string, string> };
   const typed = {
     domain: s.domain,
@@ -114,7 +116,7 @@ async function payInFull(invoiceId: string) {
     },
   } as unknown as Parameters<typeof payer.signTypedData>[0];
   const signature = await payer.signTypedData(typed);
-  return { start, finished: await wp.finishPayment(start.paymentId, signature), signature };
+  return { start, finished: await wp.finishPayment(start.paymentId, signature, actor), signature };
 }
 
 beforeEach(() => {
@@ -127,7 +129,7 @@ beforeEach(() => {
   const db = new DatabaseSync(':memory:');
   migrate(db);
   wp = new Wardpay({ db, cfg, chain, hsp, domain: DOMAIN, now: () => nowMs });
-  wp.approveVendor(owner.address, 'Studio Hosting', 500_00n);
+  wp.payers.approveVendor('acme-studio', owner.address, 'Studio Hosting', 500_00n);
 });
 
 describe('intake', () => {
@@ -143,7 +145,7 @@ describe('intake', () => {
     const inv = await wp.intake(await body(terms({ payTo: ATTACKER })));
     expect(inv.status).toBe('refused');
     expect(inv.refusal?.rule).toBe('R1');
-    expect(wp.invoices()).toHaveLength(1);
+    expect(wp.invoices('acme-studio')).toHaveLength(1);
   });
 
   it('refuses the second copy of an invoice (R5) but not the first', async () => {
@@ -157,7 +159,7 @@ describe('intake', () => {
 
   it('rejects malformed input with a 400 and stores nothing', async () => {
     await expect(wp.intake({ terms: {}, signature: '0x00' })).rejects.toBeInstanceOf(UserError);
-    expect(wp.invoices()).toHaveLength(0);
+    expect(wp.invoices('acme-studio')).toHaveLength(0);
   });
 });
 
@@ -176,7 +178,7 @@ describe('paying', () => {
     expect(stats.paid).toBe(1);
     expect(stats.simulatedPayments).toBe(1);
     expect(stats.livePayments).toBe(0);
-    expect(wp.ledgerCsv()).toContain(inv.invoiceId);
+    expect(wp.ledgerCsv('acme-studio')).toContain(inv.invoiceId);
   });
 
   it('cannot pay a refused invoice', async () => {
@@ -231,7 +233,147 @@ describe('paying', () => {
 describe('database', () => {
   it('migrations are idempotent', () => {
     const db = openDb(':memory:');
-    expect(migrate(db)).toBe(1);
-    expect(migrate(db)).toBe(1);
+    expect(migrate(db)).toBe(2);
+    expect(migrate(db)).toBe(2);
+  });
+});
+
+async function signIn(account = payer) {
+  const message = wp.payers.challenge(account.address);
+  const signature = await account.signMessage({ message });
+  return wp.payers.signIn(message, signature);
+}
+
+describe('sign-in with a wallet', () => {
+  it('issues a session for a valid signature and only stores its hash', async () => {
+    const s = await signIn();
+    expect(s.wallet).toBe(payer.address);
+    expect(wp.payers.sessionWallet(s.token)).toBe(payer.address);
+    expect(wp.payers.sessionWallet(`${s.token}x`)).toBeNull();
+  });
+
+  it('refuses a reused nonce', async () => {
+    const message = wp.payers.challenge(payer.address);
+    const signature = await payer.signMessage({ message });
+    await wp.payers.signIn(message, signature);
+    await expect(wp.payers.signIn(message, signature)).rejects.toThrow(/Sign-in failed/);
+  });
+
+  it('refuses a signature from a different wallet', async () => {
+    const message = wp.payers.challenge(payer.address);
+    const signature = await agent.signMessage({ message });
+    await expect(wp.payers.signIn(message, signature)).rejects.toThrow(/Sign-in failed/);
+  });
+
+  it('refuses a message made for another site', async () => {
+    const message = wp.payers.challenge(payer.address).replace('wardpay.test', 'evil.test');
+    const signature = await payer.signMessage({ message });
+    await expect(wp.payers.signIn(message, signature)).rejects.toThrow(/Sign-in failed/);
+  });
+
+  it('refuses an expired challenge and expires sessions', async () => {
+    const message = wp.payers.challenge(payer.address);
+    const signature = await payer.signMessage({ message });
+    nowMs += 11 * 60_000;
+    await expect(wp.payers.signIn(message, signature)).rejects.toThrow(/Sign-in failed/);
+    const s = await signIn();
+    nowMs += 13 * 3_600_000;
+    expect(wp.payers.sessionWallet(s.token)).toBeNull();
+  });
+
+  it('ends the session on sign-out', async () => {
+    const s = await signIn();
+    wp.payers.signOut(s.token);
+    expect(wp.payers.sessionWallet(s.token)).toBeNull();
+  });
+});
+
+describe('companies', () => {
+  it('keeps a private company’s invoices to its own team', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    expect(co.id).toMatch(/^night-owl-bakery-[0-9a-f]{6}$/);
+    wp.payers.approveVendor(co.id, owner.address, 'Studio Hosting', 100_00n);
+    const inv = await wp.intake(await body(terms({ payer: co.id })));
+    expect(inv.status).toBe('ready');
+    expect(() => wp.payers.assertCanUse(co.id, null)).toThrow(/Sign in/);
+    expect(() => wp.payers.assertCanUse(co.id, agent.address)).toThrow(/not on this company/);
+    expect(() => wp.payers.assertCanUse(co.id, payer.address)).not.toThrow();
+    expect(wp.invoices(co.id)).toHaveLength(1);
+    expect(wp.invoices('acme-studio')).toHaveLength(0);
+  });
+
+  it('refuses payment by a stranger, or from a wallet other than the signed-in one', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    wp.payers.approveVendor(co.id, owner.address, 'Studio Hosting', 100_00n);
+    const inv = await wp.intake(await body(terms({ payer: co.id })));
+    await expect(wp.startPayment(inv.id, payer.address, null)).rejects.toThrow(/Sign in/);
+    await expect(wp.startPayment(inv.id, payer.address, agent.address)).rejects.toThrow(
+      /not on this company/,
+    );
+    wp.payers.addMember(co.id, agent.address);
+    await expect(wp.startPayment(inv.id, payer.address, agent.address)).rejects.toThrow(/signed in with/);
+    const { start } = await payInFull(inv.id, payer.address);
+    expect(start.payTo).toBe(PAYOUT);
+  });
+
+  it('lets anyone pay the open demo company, but only its team change it', async () => {
+    const inv = await wp.intake(await body(terms()));
+    const { start } = await payInFull(inv.id, null);
+    expect(start.payTo).toBe(PAYOUT);
+    expect(() => wp.payers.assertCanManage('acme-studio', payer.address)).toThrow(/open demo company/);
+  });
+
+  it('applies each company’s own approvals and limits (R10, R6)', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    const notApproved = await wp.intake(await body(terms({ payer: co.id })));
+    expect(notApproved.refusal?.rule).toBe('R10');
+    wp.payers.approveVendor(co.id, owner.address, 'Studio Hosting', 5n);
+    const tooBig = await wp.intake(await body(terms({ payer: co.id, amountCents: 10n })));
+    expect(tooBig.refusal?.rule).toBe('R6');
+    wp.payers.removeVendor(co.id, owner.address);
+    expect(wp.payers.vendors(co.id)).toHaveLength(0);
+    expect(wp.payers.vendors('acme-studio')).toHaveLength(1);
+  });
+
+  it('does not treat the same invoice number for two companies as a replay', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    wp.payers.approveVendor(co.id, owner.address, 'Studio Hosting', 100_00n);
+    const a = await wp.intake(await body(terms({ invoiceId: 'INV-1' })));
+    const b = await wp.intake(await body(terms({ invoiceId: 'INV-1', payer: co.id })));
+    expect(a.status).toBe('ready');
+    expect(b.status).toBe('ready');
+  });
+
+  it('stores nothing for an unknown payer ID', async () => {
+    await expect(wp.intake(await body(terms({ payer: 'nobody-here' })))).rejects.toThrow(/No company/);
+    expect(wp.invoices('nobody-here')).toHaveLength(0);
+  });
+
+  it('never leaves a company without a team wallet, and caps companies per wallet', () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    expect(() => wp.payers.removeMember(co.id, payer.address)).toThrow(/at least one/);
+    wp.payers.addMember(co.id, agent.address);
+    wp.payers.removeMember(co.id, payer.address);
+    expect(wp.payers.members(co.id)).toEqual([agent.address]);
+    for (let i = 0; i < 4; i++) wp.payers.create(`Co ${i}`, payer.address);
+    expect(() => wp.payers.create('One too many', payer.address)).toThrow(/up to 5/);
+    expect(() => wp.payers.create('<script>', agent.address)).toThrow(/characters/);
+  });
+
+  it('lists the open demo company first, plus the companies a wallet belongs to', () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    expect(wp.payers.list(null).map((p) => p.id)).toEqual(['acme-studio']);
+    expect(wp.payers.list(payer.address).map((p) => p.id)).toEqual(['acme-studio', co.id]);
+  });
+
+  it('moves vendors approved before companies existed to the server’s own company', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+    db.exec(MIGRATIONS[0] as string);
+    db.prepare('INSERT INTO schema_migrations VALUES (1, 0)').run();
+    db.prepare('INSERT INTO approved_vendors VALUES (?, ?, ?, ?)').run(owner.address, 'Old', '500', 1);
+    migrate(db);
+    const w = new Wardpay({ db, cfg, chain, hsp, domain: DOMAIN, now: () => nowMs });
+    expect(w.payers.vendors('acme-studio').map((v) => v.owner)).toEqual([owner.address]);
   });
 });

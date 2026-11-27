@@ -51,9 +51,11 @@ When agents pay agents, the invoice is a machine-readable object and the attack 
 
 - **Vendors** register a business name, payout routes (chain, token, address) and a billing-agent key at `/vendor`, in one transaction from their own wallet. They can propose a new address (it counts after 72 hours), cancel a change, or replace the agent key.
 - **Vendor agents** send signed terms (EIP-712) to `POST /api/terms`. The answer is the verdict.
+- **Companies** sign in with a wallet (a free signed message, no transaction) and create a private company. Only its team wallets can see its invoices, approve vendors, set limits and pay. Vendors address invoices to the company's payer ID. The demo company, Acme Studio, stays open so anyone can try the product without signing in.
 - **The payer** sees an inbox of invoices stamped _Approved_ or _Refused_ with the reason. They approve one, sign once in their own wallet, and follow HSP's status to `payment-safe`. In live mode Wardpay then confirms the transfer on chain itself.
 - **The ledger** lists every invoice, paid or refused, with HSP's payment request ID and the transaction. It exports as CSV for accounting.
-- **The demo** (`/app`, "Send a test invoice") sends forged invoices through the same intake real agents use. No sign-up needed.
+- **Vendors and team** (`/app/vendors`): approve a vendor by its registry owner address with a per-invoice limit, remove it, and add or remove team wallets.
+- **The demo** (`/app`, "Send a test invoice") sends forged invoices through the same intake real agents use. No sign-up needed. Signed in, you can send them into your own company too: everything is refused (R10) until you approve the demo vendor.
 
 ![The test-invoice panel](docs/screenshots/attacks.jpg)
 
@@ -120,8 +122,10 @@ pnpm -F @wardpay/vendor-agent build
 Send an invoice from the command line:
 
 ```bash
-WARDPAY_URL=https://your-customer.example VENDOR_OWNER=0x… VENDOR_AGENT_KEY=… node apps/vendor-agent/dist/cli.js send --invoice INV-42 --amount 120.00 --memo "November hosting"
+WARDPAY_URL=https://your-customer.example VENDOR_OWNER=0x… VENDOR_AGENT_KEY=… node apps/vendor-agent/dist/cli.js send --invoice INV-42 --amount 120.00 --memo "November hosting" --to <customer-payer-id>
 ```
+
+`--to` is the customer's payer ID, shown at the top of their Wardpay inbox. Leave it out to bill the server's own company.
 
 **As an MCP server**, for Claude or any MCP client, it offers two tools: `send_invoice` and `check_invoice`. Register it with Claude Code:
 
@@ -131,18 +135,22 @@ claude mcp add wardpay-vendor -e WARDPAY_URL=… -e VENDOR_OWNER=… -e VENDOR_A
 
 ## API
 
-| Route                                        | What it does                                                                                                                             |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/terms`                            | Intake for vendor agents. Body `{ terms, signature }`. Answers `201` with the invoice when accepted, `422` with the reasons when refused |
-| `GET /api/invoices`, `GET /api/invoices/:id` | The inbox and one invoice with its checks and payment                                                                                    |
-| `POST /api/pay/start`                        | `{ invoiceId, payer }`. Re-checks, asks HSP to prepare, runs R9, returns the typed data to sign                                          |
-| `POST /api/pay/finish`                       | `{ paymentId, signature }`. Verifies the signature is the payer's, then HSP finalizes and submits                                        |
-| `GET /api/pay/status?paymentId=`             | HSP's status, plus on-chain confirmation in live mode                                                                                    |
-| `GET /api/ledger`                            | The ledger as CSV (cells that would run as spreadsheet formulas are neutralised)                                                         |
-| `GET /api/stats`                             | Counts from stored rows: invoices, refused by rule, live payments, payments confirmed on chain                                           |
-| `GET /api/config`                            | Public settings (registry, chains, HSP mode)                                                                                             |
-| `POST /api/admin/vendors`                    | Approve a vendor and set its limit. Needs `Authorization: Bearer $ADMIN_TOKEN`                                                           |
-| `GET/POST /api/demo/attack`                  | Demo only: send a test or forged invoice through the real intake                                                                         |
+| Route                                                                                 | What it does                                                                                                                             |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/terms`                                                                     | Intake for vendor agents. Body `{ terms, signature }`. Answers `201` with the invoice when accepted, `422` with the reasons when refused |
+| `POST /api/auth/challenge`, `POST /api/auth/verify`, `POST /api/auth/logout`          | Sign in with a wallet (EIP-4361 message, single-use nonce). Sets an HttpOnly session cookie                                              |
+| `GET /api/me`                                                                         | The signed-in wallet and the companies it can open                                                                                       |
+| `POST /api/payers`                                                                    | `{ name }`. Create a private company; the signed-in wallet is its first team member                                                      |
+| `GET /api/payers/:id`, `POST /api/payers/:id/vendors`, `POST /api/payers/:id/members` | A company's vendors and team. Changes need one of its team wallets                                                                       |
+| `GET /api/invoices?payer=`, `GET /api/invoices/:id`                                   | One company's inbox (open company, or its signed-in team), and one invoice by its unguessable ID (the vendor agent's `check`)            |
+| `POST /api/pay/start`                                                                 | `{ invoiceId, payer }`. Re-checks, asks HSP to prepare, runs R9, returns the typed data to sign                                          |
+| `POST /api/pay/finish`                                                                | `{ paymentId, signature }`. Verifies the signature is the payer's, then HSP finalizes and submits                                        |
+| `GET /api/pay/status?paymentId=`                                                      | HSP's status, plus on-chain confirmation in live mode                                                                                    |
+| `GET /api/ledger?payer=`                                                              | The company's ledger as CSV (cells that would run as spreadsheet formulas are neutralised)                                               |
+| `GET /api/stats`                                                                      | Counts from stored rows: invoices, refused by rule, live payments, payments confirmed on chain                                           |
+| `GET /api/config`                                                                     | Public settings (registry, chains, HSP mode)                                                                                             |
+| `POST /api/admin/vendors`                                                             | For the operator's setup script: approve a vendor for the server's own company. Needs `Authorization: Bearer $ADMIN_TOKEN`               |
+| `GET/POST /api/demo/attack`                                                           | Demo only: send a test or forged invoice through the real intake                                                                         |
 
 ## Architecture
 
@@ -178,6 +186,7 @@ flowchart LR
 - **No custody.** Payers and vendors sign in their own wallets. The server holds no user keys and can't move anyone's funds. The contract is deployed from a wallet in the browser, so deploy keys never touch a server either.
 - **Stored:** invoices as received (including refused ones), their checks, and payment records (HSP IDs, status, transaction hash). No names or emails of people. Wallet addresses are public data.
 - **Never stored or logged:** wallet keys, HSP secrets (HSP Agentic Payment needs none), the admin token.
+- **Sign-in:** a signed EIP-4361 message bound to this site's domain, with a single-use nonce that expires in 10 minutes. The session is a random token in an HttpOnly, SameSite cookie (Secure over HTTPS); only its hash is stored, and it lasts 12 hours. Every write checks that the request comes from this site.
 - **Inputs:** every field of incoming terms is checked for type, size and characters. Bodies are capped at 16 KB. Every route is rate-limited per IP.
 - **Money decisions are code.** No model is involved in deciding whether or where to pay.
 - Wardpay has not been audited by a third party.
@@ -247,7 +256,8 @@ docs/screenshots/     images used here
 - **The first registration is trusted on first use.** A payer adds a vendor by its owner address, received from the vendor once, the way a bank payee is added. Wardpay can't stop someone from tricking a payer at that first step.
 - **A stolen owner key** can propose a change. The vendor has 72 hours to see the public event and cancel, but an attacker holding the owner key can cancel the cancel. A guardian or multisig owner is future work.
 - **EIP-3009 tokens only.** USDC is supported; Permit2 tokens are refused. On HSK mainnet, bridged USDC supply is small (about 1,800 on 27 Nov 2026), so mainnet payments would need USDT and Permit2 support.
-- **One paying company per deployment.** There is no multi-tenant login.
+- **Sign-in works with ordinary wallets (EOAs).** Smart-contract wallets that sign with EIP-1271 can't sign in yet.
+- **A company's data sits on the server that runs Wardpay.** Each company trusts that server's operator, as with any hosted service.
 - **Not audited by a third party.**
 
 ## Credits and licence

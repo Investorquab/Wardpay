@@ -1,5 +1,5 @@
 import { HspToolError, HspUnavailableError, PaymentMismatchError } from '@wardpay/hsp';
-import { UserError } from './services';
+import { UserError } from './errors';
 
 /** Turn known errors into clear JSON answers; anything else is a 500 without internals. */
 export function errorResponse(error: unknown): Response {
@@ -51,4 +51,40 @@ export function rateLimit(request: Request, key: string, perMinute: number): voi
   b.tokens -= 1;
   buckets.set(id, b);
   if (buckets.size > 10_000) buckets.clear();
+}
+
+/** Parse a "500" or "500.00" dollar amount into cents. */
+export function usdToCents(value: unknown): bigint {
+  const m = typeof value === 'string' ? /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(value.trim()) : null;
+  if (!m) throw new UserError('The amount must look like 500 or 500.00.');
+  return BigInt(m[1] ?? '0') * 100n + BigInt((m[2] ?? '').padEnd(2, '0') || '0');
+}
+
+export const SESSION_COOKIE = 'wardpay_session';
+
+export function readCookie(request: Request, name: string): string | null {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return null;
+}
+
+/**
+ * Refuse cross-site writes: a browser always sends Origin on POST, and it must be this site.
+ * (The session cookie is SameSite=Lax as well; this is the second lock.)
+ */
+export function assertSameOrigin(request: Request): void {
+  const origin = request.headers.get('origin');
+  if (!origin) return; // not a browser: no ambient cookie to abuse
+  const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
+    .split(',')[0]
+    ?.trim();
+  let originHost = '';
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    // fall through
+  }
+  if (!host || originHost !== host) throw new UserError('Cross-site request refused.', 403);
 }

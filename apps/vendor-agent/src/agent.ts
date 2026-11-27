@@ -31,6 +31,8 @@ export interface AgentEnv {
   wardpayUrl: string;
   owner: Address;
   agentKey: Hex;
+  /** The customer's payer ID (shown in their Wardpay). Default: the server's own company. */
+  customer?: string;
 }
 
 export function readEnv(env: NodeJS.ProcessEnv = process.env): AgentEnv {
@@ -42,7 +44,13 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): AgentEnv {
     throw new Error('Set VENDOR_OWNER to your registered owner address.');
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key))
     throw new Error('Set VENDOR_AGENT_KEY to your billing agent key (0x + 64 hex).');
-  return { wardpayUrl: url.replace(/\/$/, ''), owner: getAddress(owner), agentKey: key as Hex };
+  const customer = env.WARDPAY_CUSTOMER?.trim();
+  return {
+    wardpayUrl: url.replace(/\/$/, ''),
+    owner: getAddress(owner),
+    agentKey: key as Hex,
+    ...(customer ? { customer } : {}),
+  };
 }
 
 /** "120", "120.5" or "120.50" → 12050n cents. */
@@ -59,6 +67,8 @@ export interface InvoiceInput {
   amountUsd: string;
   memo: string;
   expiresInDays?: number;
+  /** The customer's payer ID; overrides WARDPAY_CUSTOMER and the server's own company. */
+  customer?: string;
   /** Only for testing a customer's defences: pay somewhere other than the registered address. */
   payToOverride?: Address;
 }
@@ -96,7 +106,7 @@ export async function buildSignedTerms(
   const terms: Terms = {
     vendor: env.owner,
     invoiceId: input.invoiceId,
-    payer: payer.payerId,
+    payer: input.customer ?? env.customer ?? payer.payerId,
     amountCents: parseUsd(input.amountUsd),
     chainId: payer.payChainId,
     token: getAddress(payer.payToken),

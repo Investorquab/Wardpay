@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { wardpay } from '@/server/app';
-import { errorResponse, rateLimit, readJson } from '@/server/http';
+import { config } from '@/server/config';
+import { errorResponse, rateLimit, readJson, usdToCents } from '@/server/http';
 import { UserError } from '@/server/services';
 
 /** Constant-time check of the bearer token against ADMIN_TOKEN. No token configured: admin is off. */
@@ -13,7 +14,7 @@ function authorize(request: Request): void {
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UserError('Not authorized.', 401);
 }
 
-/** Approve a vendor (by owner address) and set its per-invoice limit. Used by the payer's admin. */
+/** Approve a vendor for this server's own company (by owner address). Used by the operator's setup script. */
 export async function POST(request: Request) {
   try {
     rateLimit(request, 'admin', 10);
@@ -22,11 +23,9 @@ export async function POST(request: Request) {
     if (typeof body.owner !== 'string' || typeof body.label !== 'string' || typeof body.maxUsd !== 'string') {
       throw new UserError('owner, label and maxUsd are required');
     }
-    const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(body.maxUsd);
-    if (!m) throw new UserError('maxUsd must look like 500 or 500.00');
-    const cents = BigInt(m[1] ?? '0') * 100n + BigInt((m[2] ?? '').padEnd(2, '0') || '0');
-    wardpay().approveVendor(body.owner, body.label, cents);
-    return Response.json({ vendors: wardpay().approvedVendors() });
+    const payer = config().payerId;
+    wardpay().payers.approveVendor(payer, body.owner, body.label, usdToCents(body.maxUsd));
+    return Response.json({ vendors: wardpay().payers.vendors(payer) });
   } catch (error) {
     return errorResponse(error);
   }

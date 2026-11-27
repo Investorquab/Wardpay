@@ -7,7 +7,6 @@ import {
   firstRefusal,
   type LedgerRow,
   ledgerToCsv,
-  type PayerPolicy,
   parseSignedTerms,
   type Route,
   recoverTermsSigner,
@@ -28,6 +27,8 @@ import {
 } from '@wardpay/hsp';
 import { type Address, getAddress, type Hex, isAddress } from 'viem';
 import type { WardpayConfig } from './config';
+import { UserError } from './errors';
+import { Payers } from './payers';
 
 /** Reads the chain. Production uses viem against HSK Chain; tests use a fake. */
 export interface ChainAccess {
@@ -52,15 +53,7 @@ export interface Deps {
 export type InvoiceStatus = 'refused' | 'ready' | 'paying' | 'paid';
 export type Source = 'agent' | 'demo-attack' | 'seed';
 
-export class UserError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
-    this.name = 'UserError';
-  }
-}
+export { UserError };
 
 interface InvoiceRow {
   id: string;
@@ -172,9 +165,12 @@ const FAILED = new Set<string>(FAILED_STATUSES);
 
 export class Wardpay {
   private readonly now: () => number;
+  /** Companies, their wallets, their approved vendors, and sign-in. */
+  readonly payers: Payers;
 
   constructor(private readonly deps: Deps) {
     this.now = deps.now ?? Date.now;
+    this.payers = new Payers(deps.db, deps.cfg, this.now);
   }
 
   private get db() {
@@ -182,48 +178,6 @@ export class Wardpay {
   }
   private nowS() {
     return Math.floor(this.now() / 1000);
-  }
-
-  // ------------------------------------------------------------ approved vendors
-
-  policy(): PayerPolicy {
-    const rows = this.db.prepare('SELECT owner, max_invoice_cents FROM approved_vendors').all() as Array<{
-      owner: string;
-      max_invoice_cents: string;
-    }>;
-    return {
-      payerId: this.deps.cfg.payerId,
-      vendors: rows.map((r) => ({
-        owner: getAddress(r.owner),
-        maxInvoiceCents: BigInt(r.max_invoice_cents),
-      })),
-    };
-  }
-
-  approveVendor(owner: string, label: string, maxInvoiceCents: bigint): void {
-    if (!isAddress(owner, { strict: false })) throw new UserError('owner must be an address');
-    if (maxInvoiceCents <= 0n) throw new UserError('limit must be positive');
-    this.db
-      .prepare(
-        `INSERT INTO approved_vendors (owner, label, max_invoice_cents, added_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(owner) DO UPDATE SET label = excluded.label, max_invoice_cents = excluded.max_invoice_cents`,
-      )
-      .run(getAddress(owner), label.slice(0, 64), maxInvoiceCents.toString(), this.now());
-  }
-
-  approvedVendors(): Array<{ owner: Address; label: string; maxInvoiceUsd: string }> {
-    const rows = this.db
-      .prepare('SELECT owner, label, max_invoice_cents FROM approved_vendors ORDER BY added_at')
-      .all() as Array<{
-      owner: string;
-      label: string;
-      max_invoice_cents: string;
-    }>;
-    return rows.map((r) => ({
-      owner: getAddress(r.owner),
-      label: r.label,
-      maxInvoiceUsd: centsToUsd(BigInt(r.max_invoice_cents)),
-    }));
   }
 
   // ------------------------------------------------------------------- intake
@@ -243,15 +197,17 @@ export class Wardpay {
     const signer = await recoverTermsSigner(this.deps.domain, signed).catch(() => {
       throw new UserError('signature could not be verified');
     });
+    // Invoices only reach companies that use this Wardpay; nothing is stored for unknown payer IDs.
+    this.payers.require(signed.terms.payer);
     const vendor = await this.deps.chain.readVendor(signed.terms.vendor);
     const seen = this.db
-      .prepare('SELECT 1 FROM invoices WHERE vendor = ? AND invoice_id = ? LIMIT 1')
-      .get(signed.terms.vendor, signed.terms.invoiceId);
+      .prepare('SELECT 1 FROM invoices WHERE payer = ? AND vendor = ? AND invoice_id = ? LIMIT 1')
+      .get(signed.terms.payer, signed.terms.vendor, signed.terms.invoiceId);
     const verdict = evaluateTerms({
       terms: signed.terms,
       signer,
       vendor,
-      policy: this.policy(),
+      policy: this.payers.policy(signed.terms.payer),
       alreadySeen: Boolean(seen),
       now: this.nowS(),
     });
@@ -353,10 +309,24 @@ export class Wardpay {
     return this.view(this.row(id));
   }
 
-  invoices(limit = 200): InvoiceView[] {
+  /** The payer ID an invoice is addressed to (for access checks). */
+  invoicePayer(id: string): string {
+    return this.row(id).payer;
+  }
+
+  /** The payer ID of the invoice a payment belongs to. */
+  paymentPayer(paymentId: string): string {
+    const r = this.db
+      .prepare('SELECT i.payer FROM payments p JOIN invoices i ON i.id = p.invoice WHERE p.id = ?')
+      .get(paymentId) as { payer: string } | undefined;
+    if (!r) throw new UserError('payment not found', 404);
+    return r.payer;
+  }
+
+  invoices(payerId: string, limit = 200): InvoiceView[] {
     const rows = this.db
-      .prepare('SELECT * FROM invoices ORDER BY received_at DESC LIMIT ?')
-      .all(limit) as unknown as InvoiceRow[];
+      .prepare('SELECT * FROM invoices WHERE payer = ? ORDER BY received_at DESC LIMIT ?')
+      .all(payerId, limit) as unknown as InvoiceRow[];
     return rows.map((r) => this.view(r));
   }
 
@@ -367,10 +337,15 @@ export class Wardpay {
    * registry's isPayable is asked directly, and only the registry route is sent to HSP.
    * Returns the exact typed data the payer's wallet must sign.
    */
-  async startPayment(invoiceId: string, payerInput: string) {
+  async startPayment(invoiceId: string, payerInput: string, actor: Address | null = null) {
     if (!isAddress(payerInput, { strict: false })) throw new UserError('payer must be an address');
     const payer = getAddress(payerInput);
     const r = this.row(invoiceId);
+    const company = this.payers.assertCanUse(r.payer, actor);
+    // A private company pays only from the wallet that signed in, and only if it is on the team.
+    if (!company.open && (!actor || getAddress(actor) !== payer)) {
+      throw new UserError('Pay from the wallet you signed in with.', 403);
+    }
     if (r.status === 'refused') throw new UserError('This invoice was refused and cannot be paid.', 409);
     if (r.status === 'paid') throw new UserError('This invoice is already paid.', 409);
 
@@ -397,15 +372,15 @@ export class Wardpay {
     const vendor = await this.deps.chain.readVendor(terms.vendor);
     const earlier = this.db
       .prepare(
-        `SELECT 1 FROM invoices WHERE vendor = ? AND invoice_id = ? AND id != ?
+        `SELECT 1 FROM invoices WHERE payer = ? AND vendor = ? AND invoice_id = ? AND id != ?
          AND (received_at < ? OR (received_at = ? AND id < ?)) LIMIT 1`,
       )
-      .get(r.vendor, r.invoice_id, r.id, r.received_at, r.received_at, r.id);
+      .get(r.payer, r.vendor, r.invoice_id, r.id, r.received_at, r.received_at, r.id);
     const verdict = evaluateTerms({
       terms,
       signer: getAddress(r.signer),
       vendor,
-      policy: this.policy(),
+      policy: this.payers.policy(r.payer),
       alreadySeen: Boolean(earlier),
       now: this.nowS(),
     });
@@ -482,10 +457,11 @@ export class Wardpay {
     };
   }
 
-  async finishPayment(paymentId: string, signature: string) {
+  async finishPayment(paymentId: string, signature: string, actor: Address | null = null) {
     if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) throw new UserError('signature must be 65 bytes of hex');
     const p = this.db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId) as PaymentRow | undefined;
     if (!p) throw new UserError('payment not found', 404);
+    this.payers.assertCanUse(this.paymentPayer(p.id), actor);
     if (p.status !== 'awaiting-signature')
       throw new UserError('This payment was already submitted or abandoned.', 409);
     const started = reviveStarted(p.started);
@@ -553,8 +529,8 @@ export class Wardpay {
 
   // ------------------------------------------------------------ ledger, stats
 
-  ledger(): LedgerRow[] {
-    return this.invoices(10_000).map((i) => ({
+  ledger(payerId: string): LedgerRow[] {
+    return this.invoices(payerId, 10_000).map((i) => ({
       invoiceId: i.invoiceId,
       vendorName: i.vendorName,
       vendorOwner: i.vendor,
@@ -571,13 +547,17 @@ export class Wardpay {
     }));
   }
 
-  ledgerCsv(): string {
-    return ledgerToCsv(this.ledger());
+  ledgerCsv(payerId: string): string {
+    return ledgerToCsv(this.ledger(payerId));
   }
 
   /** The proof numbers, computed from stored rows only. */
   stats() {
-    const invoices = this.invoices(100_000);
+    const invoices = (
+      this.db
+        .prepare('SELECT * FROM invoices ORDER BY received_at DESC LIMIT 100000')
+        .all() as unknown as InvoiceRow[]
+    ).map((r) => this.view(r));
     const refused = invoices.filter((i) => i.status === 'refused');
     const byRule: Record<string, number> = {};
     for (const i of refused) {

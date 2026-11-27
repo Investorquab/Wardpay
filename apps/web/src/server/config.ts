@@ -19,8 +19,13 @@ export interface WardpayConfig {
   hspUrl: string;
   /** The team's HSP reporting name (HSP attributes payments to it). */
   merchantName: string;
+  /** The company this server was set up for (the demo company on a public demo). */
   payerId: string;
   payerName: string;
+  /** Open: anyone can view and pay the default company's invoices (the public demo). */
+  payerOpen: boolean;
+  /** Wallets that belong to the default company and can sign in to manage it. */
+  payerWallets: Address[];
   /** The most HSP may add on top of an invoice, in cents. */
   maxFeeCents: bigint;
   dataDir: string;
@@ -65,6 +70,15 @@ export function config(): WardpayConfig {
     merchantName: env('HSP_MERCHANT_NAME', 'Wardpay'),
     payerId: env('PAYER_ID', 'acme-studio'),
     payerName: env('PAYER_NAME', 'Acme Studio'),
+    payerOpen: env('PAYER_OPEN', 'true') !== 'false',
+    payerWallets: env('PAYER_WALLETS')
+      .split(',')
+      .map((w) => w.trim())
+      .filter(Boolean)
+      .map((w) => {
+        if (!isAddress(w, { strict: false })) throw new Error(`PAYER_WALLETS: ${w} is not an address`);
+        return getAddress(w);
+      }),
     maxFeeCents: BigInt(env('MAX_FEE_CENTS', '50')),
     dataDir: env('DATA_DIR', './data'),
     demoAttackerKey: key('DEMO_ATTACKER_KEY'),

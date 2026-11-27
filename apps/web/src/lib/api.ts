@@ -33,4 +33,6 @@ export interface PublicConfig {
   payerId: string;
   payerName: string;
   demoEnabled: boolean;
+  demoVendorOwner: `0x${string}` | null;
+  payerOpen: boolean;
 }

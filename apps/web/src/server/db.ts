@@ -62,6 +62,43 @@ export const MIGRATIONS: string[] = [
     added_at INTEGER NOT NULL
   );
   `,
+  // 2: companies (payers), their wallets and approved vendors; wallet sign-in
+  `
+  CREATE TABLE payers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    open INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE payer_members (
+    payer TEXT NOT NULL REFERENCES payers(id),
+    wallet TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (payer, wallet)
+  );
+  CREATE INDEX payer_members_wallet ON payer_members (wallet);
+  CREATE TABLE payer_vendors (
+    payer TEXT NOT NULL REFERENCES payers(id),
+    owner TEXT NOT NULL,
+    label TEXT NOT NULL,
+    max_invoice_cents TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (payer, owner)
+  );
+  CREATE TABLE auth_nonces (
+    nonce TEXT PRIMARY KEY,
+    address TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    wallet TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX invoices_payer ON invoices (payer, received_at);
+  `,
 ];
 
 export function migrate(db: DatabaseSync): number {

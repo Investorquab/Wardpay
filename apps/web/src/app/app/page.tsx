@@ -3,18 +3,24 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { AttackPanel } from '@/components/attack-panel';
+import { CompanyBar } from '@/components/company-bar';
 import { InvoiceSheet, VerdictStamp } from '@/components/invoice-sheet';
 import { api, type PublicConfig } from '@/lib/api';
 import { ago, usd } from '@/lib/format';
+import { useCompany, useMe } from '@/lib/session';
 import type { InvoiceView } from '@/lib/types';
 
 type Filter = 'all' | 'ready' | 'refused' | 'paid';
 
 export default function InboxPage() {
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api<PublicConfig>('/api/config') });
+  const me = useMe();
+  const { current: company, choose } = useCompany(me.data?.payers);
   const list = useQuery({
-    queryKey: ['invoices'],
-    queryFn: () => api<{ invoices: InvoiceView[] }>('/api/invoices'),
+    queryKey: ['invoices', company?.id],
+    queryFn: () =>
+      api<{ invoices: InvoiceView[] }>(`/api/invoices?payer=${encodeURIComponent(company?.id ?? '')}`),
+    enabled: Boolean(company),
     refetchInterval: 5000,
   });
   const [selected, setSelected] = useState<string | null>(null);
@@ -42,18 +48,20 @@ export default function InboxPage() {
     <main className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4">
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">{cfg.data?.payerName ?? 'Invoices'}</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">{company?.name ?? 'Invoices'}</h1>
           <p className="text-ink-soft">
             Bills sent by your vendors’ agents, checked against the payee registry.
           </p>
         </div>
         <a
-          href="/api/ledger"
+          href={`/api/ledger?payer=${encodeURIComponent(company?.id ?? '')}`}
           className="rounded border border-rule px-3 py-2 text-sm font-semibold hover:border-ink"
         >
           Download ledger (CSV)
         </a>
       </div>
+
+      <CompanyBar me={me.data} current={company} onChoose={choose} active="invoices" />
 
       {cfg.data?.hspMode === 'mock' ? (
         <p className="mb-4 rounded border border-wait px-3 py-2 text-sm">
@@ -83,9 +91,10 @@ export default function InboxPage() {
             {list.error ? (
               <p className="p-4 text-refuse">Couldn’t load invoices: {(list.error as Error).message}</p>
             ) : null}
-            {!list.isLoading && shown.length === 0 ? (
+            {!list.isLoading && !list.error && shown.length === 0 ? (
               <p className="p-4 text-ink-soft">
-                No invoices here yet. Vendors’ agents post signed terms to <code>/api/terms</code>
+                No invoices here yet. Give your vendors your payer ID; their agents post signed terms to{' '}
+                <code>/api/terms</code>
                 {cfg.data?.demoEnabled ? ', or send a test invoice below.' : '.'}
               </p>
             ) : null}
@@ -119,6 +128,7 @@ export default function InboxPage() {
             </ul>
           </section>
           <AttackPanel
+            payerId={company?.id ?? null}
             onResult={(id) => {
               refresh();
               if (id) {

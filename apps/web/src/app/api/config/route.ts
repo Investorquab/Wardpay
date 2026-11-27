@@ -1,4 +1,5 @@
 import { config } from '@/server/config';
+import { demoKeys } from '@/server/demo';
 
 /** Public, non-secret settings the browser needs. */
 export async function GET() {
@@ -15,6 +16,8 @@ export async function GET() {
     merchantName: c.merchantName,
     payerId: c.payerId,
     payerName: c.payerName,
+    payerOpen: c.payerOpen,
     demoEnabled: Boolean(c.demoAttackerKey),
+    demoVendorOwner: demoKeys()?.vendorOwner ?? null,
   });
 }

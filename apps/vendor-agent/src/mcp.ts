@@ -27,10 +27,21 @@ server.registerTool(
         .describe('Amount in US dollars, e.g. 120.00'),
       memo: z.string().max(280).describe('What the invoice is for'),
       expiresInDays: z.number().min(1).max(90).optional(),
+      customer: z
+        .string()
+        .regex(/^[A-Za-z0-9._:/-]{1,64}$/)
+        .optional()
+        .describe('The customer’s payer ID, shown in their Wardpay. Leave out for the server’s own company.'),
     },
   },
-  async ({ invoiceId, amountUsd, memo, expiresInDays }) => {
-    const r = await agent.send({ invoiceId, amountUsd, memo, ...(expiresInDays ? { expiresInDays } : {}) });
+  async ({ invoiceId, amountUsd, memo, expiresInDays, customer }) => {
+    const r = await agent.send({
+      invoiceId,
+      amountUsd,
+      memo,
+      ...(expiresInDays ? { expiresInDays } : {}),
+      ...(customer ? { customer } : {}),
+    });
     const text = r.accepted
       ? `Accepted. ${r.invoice?.invoiceId} is ready for the customer to pay. Wardpay id: ${r.invoice?.id}`
       : r.invoice
