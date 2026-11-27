@@ -80,6 +80,38 @@ Set `REGISTRY_ADDRESS=0x…`, then restart:
 systemctl restart wardpay
 ```
 
+### 5b. Or do steps 5–6 with throwaway testnet wallets (no browser wallet needed)
+
+`testnet-setup.mjs` creates three throwaway testnet wallets on the server (payer, vendor owner, vendor payout). Their keys go to `/etc/wardpay/testnet-wallets.env` (root only, never printed); only addresses are shown.
+
+Create the wallets and see what to fund:
+
+```bash
+node /opt/wardpay/current/deploy/testnet-setup.mjs wallets
+```
+
+Send tHSK from the faucet to the payer and the vendor owner (and test USDC to the payer). Then deploy, restart, register and restart:
+
+```bash
+node /opt/wardpay/current/deploy/testnet-setup.mjs deploy-registry && systemctl restart wardpay
+```
+
+```bash
+node /opt/wardpay/current/deploy/testnet-setup.mjs register-vendor && systemctl restart wardpay
+```
+
+Check:
+
+```bash
+node /opt/wardpay/current/deploy/testnet-setup.mjs status
+```
+
+Once HSP is live, pay real invoices end to end (results go to `/var/lib/wardpay/live-runs.jsonl`):
+
+```bash
+node /opt/wardpay/current/deploy/live-pay.mjs 10 0.10
+```
+
 ### 6. Set up the demo vendor (testnet)
 
 First create the demo keys. This prints only the agent's address:
