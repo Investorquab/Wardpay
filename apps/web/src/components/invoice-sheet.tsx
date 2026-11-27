@@ -155,20 +155,18 @@ function PaymentRecord({ invoice }: { invoice: InvoiceView }) {
         </dd>
         <dt className="text-ink-soft">HSP request</dt>
         <dd className="addr">{p.paymentRequestId}</dd>
-        {p.txHash ? (
-          <>
-            <dt className="text-ink-soft">Transaction</dt>
-            <dd className="addr">
-              {p.hspMode === 'live' ? (
-                <a className="underline" href={`${explorer}/tx/${p.txHash}`} target="_blank" rel="noreferrer">
-                  {short(p.txHash)}
-                </a>
-              ) : (
-                short(p.txHash)
-              )}
-            </dd>
-          </>
-        ) : null}
+        <dt className="text-ink-soft">Transaction</dt>
+        <dd className="addr">
+          {p.hspMode !== 'live' ? (
+            'None: simulated, nothing was sent on chain'
+          ) : p.txHash ? (
+            <a className="underline" href={`${explorer}/tx/${p.txHash}`} target="_blank" rel="noreferrer">
+              {short(p.txHash)}
+            </a>
+          ) : (
+            'Not broadcast yet'
+          )}
+        </dd>
         <dt className="text-ink-soft">Checked on chain</dt>
         <dd>
           {p.hspMode === 'mock'
