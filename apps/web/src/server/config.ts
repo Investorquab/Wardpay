@@ -1,0 +1,79 @@
+import { type Address, getAddress, isAddress } from 'viem';
+
+/**
+ * All configuration comes from the environment (see .env.example). Nothing secret is needed for
+ * HSP Agentic Payment itself: HSP identifies the team by merchant_name and the server by its IP.
+ */
+export interface WardpayConfig {
+  /** Chain where the PayeeRegistry lives (HSK testnet 133 or mainnet 177). */
+  registryChainId: number;
+  registryAddress: Address | null;
+  rpcUrl: string;
+  explorerUrl: string;
+  /** Chain and token Wardpay pays with through HSP. */
+  payChainId: number;
+  payToken: Address;
+  payRpcUrl: string;
+  payExplorerUrl: string;
+  hspMode: 'live' | 'mock';
+  hspUrl: string;
+  /** The team's HSP reporting name (HSP attributes payments to it). */
+  merchantName: string;
+  payerId: string;
+  payerName: string;
+  /** The most HSP may add on top of an invoice, in cents. */
+  maxFeeCents: bigint;
+  dataDir: string;
+  /** Demo-only keys (testnet). Empty disables the attack simulator. */
+  demoAttackerKey: `0x${string}` | null;
+  publicUrl: string;
+}
+
+const env = (k: string, fallback = ''): string => (process.env[k] ?? fallback).trim();
+
+function address(k: string): Address | null {
+  const v = env(k);
+  if (!v) return null;
+  if (!isAddress(v, { strict: false })) throw new Error(`${k} is not an address`);
+  return getAddress(v);
+}
+
+function key(k: string): `0x${string}` | null {
+  const v = env(k);
+  if (!v) return null;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(v)) throw new Error(`${k} must be a 32-byte hex key`);
+  return v as `0x${string}`;
+}
+
+let cached: WardpayConfig | null = null;
+
+export function config(): WardpayConfig {
+  if (cached) return cached;
+  const hspMode = env('HSP_MODE', 'mock');
+  if (hspMode !== 'live' && hspMode !== 'mock') throw new Error('HSP_MODE must be live or mock');
+  cached = {
+    registryChainId: Number(env('REGISTRY_CHAIN_ID', '133')),
+    registryAddress: address('REGISTRY_ADDRESS'),
+    rpcUrl: env('RPC_URL', 'https://testnet.hsk.xyz'),
+    explorerUrl: env('EXPLORER_URL', 'https://testnet-explorer.hsk.xyz'),
+    payChainId: Number(env('PAY_CHAIN_ID', '133')),
+    payToken: address('PAY_TOKEN') ?? getAddress('0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6'),
+    payRpcUrl: env('PAY_RPC_URL', env('RPC_URL', 'https://testnet.hsk.xyz')),
+    payExplorerUrl: env('PAY_EXPLORER_URL', env('EXPLORER_URL', 'https://testnet-explorer.hsk.xyz')),
+    hspMode,
+    hspUrl: env('HSP_MCP_URL', 'https://mcp-qa.hashkeymerchant.com/'),
+    merchantName: env('HSP_MERCHANT_NAME', 'Wardpay'),
+    payerId: env('PAYER_ID', 'acme-studio'),
+    payerName: env('PAYER_NAME', 'Acme Studio'),
+    maxFeeCents: BigInt(env('MAX_FEE_CENTS', '50')),
+    dataDir: env('DATA_DIR', './data'),
+    demoAttackerKey: key('DEMO_ATTACKER_KEY'),
+    publicUrl: env('PUBLIC_URL', 'http://localhost:3000'),
+  };
+  return cached;
+}
+
+/** Only for tests. */
+export function resetConfigForTests(): void {
+  cached = null;
+}

@@ -1,0 +1,603 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  type Check,
+  centsToUsd,
+  evaluateTerms,
+  firstRefusal,
+  type LedgerRow,
+  ledgerToCsv,
+  type PayerPolicy,
+  parseSignedTerms,
+  type Route,
+  recoverTermsSigner,
+  type SignedTerms,
+  type Terms,
+  type TermsDomain,
+  TermsFormatError,
+  type VendorRecord,
+} from '@wardpay/core';
+import {
+  FAILED_STATUSES,
+  type HspClient,
+  finishPayment as hspFinish,
+  startPayment as hspStart,
+  queryPayment,
+  type StartedPayment,
+  SUCCESS_STATUSES,
+} from '@wardpay/hsp';
+import { type Address, getAddress, type Hex, isAddress } from 'viem';
+import type { WardpayConfig } from './config';
+
+/** Reads the chain. Production uses viem against HSK Chain; tests use a fake. */
+export interface ChainAccess {
+  readVendor(owner: Address): Promise<VendorRecord | null>;
+  isPayable(owner: Address, route: Route): Promise<boolean>;
+  /** True if `tx` moved exactly `value` of `token` from `from` to `to` (a Transfer log in a successful tx). */
+  verifyTransfer(
+    tx: Hex,
+    expect: { token: Address; from: Address; to: Address; value: bigint },
+  ): Promise<boolean>;
+}
+
+export interface Deps {
+  db: DatabaseSync;
+  cfg: WardpayConfig;
+  chain: ChainAccess;
+  hsp: HspClient;
+  domain: TermsDomain;
+  now?: () => number;
+}
+
+export type InvoiceStatus = 'refused' | 'ready' | 'paying' | 'paid';
+export type Source = 'agent' | 'demo-attack' | 'seed';
+
+export class UserError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+    this.name = 'UserError';
+  }
+}
+
+interface InvoiceRow {
+  id: string;
+  vendor: string;
+  vendor_name: string;
+  invoice_id: string;
+  payer: string;
+  amount_cents: string;
+  chain_id: number;
+  token: string;
+  pay_to: string;
+  issued_at: number;
+  expires_at: number;
+  memo: string;
+  signature: string;
+  signer: string;
+  verdict_ok: number;
+  checks: string;
+  route: string | null;
+  source: Source;
+  status: InvoiceStatus;
+  received_at: number;
+}
+
+interface PaymentRow {
+  id: string;
+  invoice: string;
+  payment_request_id: string;
+  flow_id: string;
+  payer: string;
+  pay_to: string;
+  total_raw: string;
+  started: string;
+  hsp_mode: string;
+  status: string;
+  status_reason: string;
+  tx_hash: string | null;
+  attribution_verified: number;
+  onchain_verified: number;
+  created_at: number;
+  submitted_at: number | null;
+  settled_at: number | null;
+}
+
+export interface InvoiceView {
+  id: string;
+  vendor: Address;
+  vendorName: string;
+  invoiceId: string;
+  amountUsd: string;
+  amountCents: string;
+  chainId: number;
+  token: Address;
+  payTo: Address;
+  memo: string;
+  signer: Address;
+  ok: boolean;
+  checks: Check[];
+  refusal: Check | null;
+  route: Route | null;
+  source: Source;
+  status: InvoiceStatus;
+  receivedAt: number;
+  issuedAt: number;
+  expiresAt: number;
+  payment: PaymentView | null;
+}
+
+export interface PaymentView {
+  id: string;
+  paymentRequestId: string;
+  status: string;
+  statusReason: string;
+  txHash: string | null;
+  payer: Address;
+  payTo: Address;
+  totalRaw: string;
+  hspMode: string;
+  attributionVerified: boolean;
+  onchainVerified: boolean;
+  createdAt: number;
+  submittedAt: number | null;
+  settledAt: number | null;
+}
+
+const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+
+/** StartedPayment back from JSON (bigints restored where viem needs them). */
+function reviveStarted(s: string): StartedPayment {
+  const p = JSON.parse(s) as StartedPayment & { totalRaw: string };
+  const m = p.signable.message as unknown as Record<string, string>;
+  return {
+    ...p,
+    totalRaw: BigInt(p.totalRaw),
+    signable: {
+      ...p.signable,
+      message: {
+        ...p.signable.message,
+        value: BigInt(m.value ?? 0),
+        validAfter: BigInt(m.validAfter ?? 0),
+        validBefore: BigInt(m.validBefore ?? 0),
+      },
+    },
+  };
+}
+
+const SUCCESS = new Set<string>(SUCCESS_STATUSES);
+const FAILED = new Set<string>(FAILED_STATUSES);
+
+export class Wardpay {
+  private readonly now: () => number;
+
+  constructor(private readonly deps: Deps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  private get db() {
+    return this.deps.db;
+  }
+  private nowS() {
+    return Math.floor(this.now() / 1000);
+  }
+
+  // ------------------------------------------------------------ approved vendors
+
+  policy(): PayerPolicy {
+    const rows = this.db.prepare('SELECT owner, max_invoice_cents FROM approved_vendors').all() as Array<{
+      owner: string;
+      max_invoice_cents: string;
+    }>;
+    return {
+      payerId: this.deps.cfg.payerId,
+      vendors: rows.map((r) => ({
+        owner: getAddress(r.owner),
+        maxInvoiceCents: BigInt(r.max_invoice_cents),
+      })),
+    };
+  }
+
+  approveVendor(owner: string, label: string, maxInvoiceCents: bigint): void {
+    if (!isAddress(owner, { strict: false })) throw new UserError('owner must be an address');
+    if (maxInvoiceCents <= 0n) throw new UserError('limit must be positive');
+    this.db
+      .prepare(
+        `INSERT INTO approved_vendors (owner, label, max_invoice_cents, added_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner) DO UPDATE SET label = excluded.label, max_invoice_cents = excluded.max_invoice_cents`,
+      )
+      .run(getAddress(owner), label.slice(0, 64), maxInvoiceCents.toString(), this.now());
+  }
+
+  approvedVendors(): Array<{ owner: Address; label: string; maxInvoiceUsd: string }> {
+    const rows = this.db
+      .prepare('SELECT owner, label, max_invoice_cents FROM approved_vendors ORDER BY added_at')
+      .all() as Array<{
+      owner: string;
+      label: string;
+      max_invoice_cents: string;
+    }>;
+    return rows.map((r) => ({
+      owner: getAddress(r.owner),
+      label: r.label,
+      maxInvoiceUsd: centsToUsd(BigInt(r.max_invoice_cents)),
+    }));
+  }
+
+  // ------------------------------------------------------------------- intake
+
+  /**
+   * Receive terms from a vendor's billing agent: parse, check the signature, read the vendor fresh
+   * from the registry, run every rule, and file the invoice (refused invoices are kept as evidence).
+   */
+  async intake(body: unknown, source: Source = 'agent'): Promise<InvoiceView> {
+    let signed: SignedTerms;
+    try {
+      signed = parseSignedTerms(body);
+    } catch (error) {
+      if (error instanceof TermsFormatError) throw new UserError(error.message);
+      throw error;
+    }
+    const signer = await recoverTermsSigner(this.deps.domain, signed).catch(() => {
+      throw new UserError('signature could not be verified');
+    });
+    const vendor = await this.deps.chain.readVendor(signed.terms.vendor);
+    const seen = this.db
+      .prepare('SELECT 1 FROM invoices WHERE vendor = ? AND invoice_id = ? LIMIT 1')
+      .get(signed.terms.vendor, signed.terms.invoiceId);
+    const verdict = evaluateTerms({
+      terms: signed.terms,
+      signer,
+      vendor,
+      policy: this.policy(),
+      alreadySeen: Boolean(seen),
+      now: this.nowS(),
+    });
+    const id = randomUUID();
+    const t = signed.terms;
+    this.db
+      .prepare(
+        `INSERT INTO invoices (id, vendor, vendor_name, invoice_id, payer, amount_cents, chain_id, token, pay_to,
+          issued_at, expires_at, memo, signature, signer, verdict_ok, checks, route, source, status, received_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        t.vendor,
+        vendor?.name ?? '',
+        t.invoiceId,
+        t.payer,
+        t.amountCents.toString(),
+        t.chainId,
+        t.token,
+        t.payTo,
+        t.issuedAt,
+        t.expiresAt,
+        t.memo,
+        signed.signature,
+        signer,
+        verdict.ok ? 1 : 0,
+        json(verdict.checks),
+        verdict.route ? json(verdict.route) : null,
+        source,
+        verdict.ok ? 'ready' : 'refused',
+        this.now(),
+      );
+    return this.invoice(id);
+  }
+
+  // -------------------------------------------------------------------- reads
+
+  private row(id: string): InvoiceRow {
+    const r = this.db.prepare('SELECT * FROM invoices WHERE id = ?').get(id) as InvoiceRow | undefined;
+    if (!r) throw new UserError('invoice not found', 404);
+    return r;
+  }
+
+  private latestPayment(invoice: string): PaymentRow | undefined {
+    return this.db
+      .prepare('SELECT * FROM payments WHERE invoice = ? ORDER BY created_at DESC LIMIT 1')
+      .get(invoice) as PaymentRow | undefined;
+  }
+
+  private paymentView(p: PaymentRow): PaymentView {
+    return {
+      id: p.id,
+      paymentRequestId: p.payment_request_id,
+      status: p.status,
+      statusReason: p.status_reason,
+      txHash: p.tx_hash,
+      payer: getAddress(p.payer),
+      payTo: getAddress(p.pay_to),
+      totalRaw: p.total_raw,
+      hspMode: p.hsp_mode,
+      attributionVerified: p.attribution_verified === 1,
+      onchainVerified: p.onchain_verified === 1,
+      createdAt: p.created_at,
+      submittedAt: p.submitted_at,
+      settledAt: p.settled_at,
+    };
+  }
+
+  private view(r: InvoiceRow): InvoiceView {
+    const checks = JSON.parse(r.checks) as Check[];
+    const p = this.latestPayment(r.id);
+    return {
+      id: r.id,
+      vendor: getAddress(r.vendor),
+      vendorName: r.vendor_name,
+      invoiceId: r.invoice_id,
+      amountUsd: centsToUsd(BigInt(r.amount_cents)),
+      amountCents: r.amount_cents,
+      chainId: r.chain_id,
+      token: getAddress(r.token),
+      payTo: getAddress(r.pay_to),
+      memo: r.memo,
+      signer: getAddress(r.signer),
+      ok: r.verdict_ok === 1,
+      checks,
+      refusal: checks.find((c) => !c.ok) ?? null,
+      route: r.route ? (JSON.parse(r.route) as Route) : null,
+      source: r.source,
+      status: r.status,
+      receivedAt: r.received_at,
+      issuedAt: r.issued_at,
+      expiresAt: r.expires_at,
+      payment: p ? this.paymentView(p) : null,
+    };
+  }
+
+  invoice(id: string): InvoiceView {
+    return this.view(this.row(id));
+  }
+
+  invoices(limit = 200): InvoiceView[] {
+    const rows = this.db
+      .prepare('SELECT * FROM invoices ORDER BY received_at DESC LIMIT ?')
+      .all(limit) as unknown as InvoiceRow[];
+    return rows.map((r) => this.view(r));
+  }
+
+  // ----------------------------------------------------------------- payments
+
+  /**
+   * Start paying one invoice. Every rule runs again against the registry as it is now, the
+   * registry's isPayable is asked directly, and only the registry route is sent to HSP.
+   * Returns the exact typed data the payer's wallet must sign.
+   */
+  async startPayment(invoiceId: string, payerInput: string) {
+    if (!isAddress(payerInput, { strict: false })) throw new UserError('payer must be an address');
+    const payer = getAddress(payerInput);
+    const r = this.row(invoiceId);
+    if (r.status === 'refused') throw new UserError('This invoice was refused and cannot be paid.', 409);
+    if (r.status === 'paid') throw new UserError('This invoice is already paid.', 409);
+
+    const existing = this.latestPayment(r.id);
+    if (existing && existing.status !== 'awaiting-signature' && !FAILED.has(existing.status)) {
+      throw new UserError('A payment for this invoice is already in progress.', 409);
+    }
+    if (existing?.status === 'awaiting-signature') {
+      this.db.prepare(`UPDATE payments SET status = 'abandoned' WHERE id = ?`).run(existing.id);
+    }
+
+    const terms: Terms = {
+      vendor: getAddress(r.vendor),
+      invoiceId: r.invoice_id,
+      payer: r.payer,
+      amountCents: BigInt(r.amount_cents),
+      chainId: r.chain_id,
+      token: getAddress(r.token),
+      payTo: getAddress(r.pay_to),
+      issuedAt: r.issued_at,
+      expiresAt: r.expires_at,
+      memo: r.memo,
+    };
+    const vendor = await this.deps.chain.readVendor(terms.vendor);
+    const earlier = this.db
+      .prepare(
+        `SELECT 1 FROM invoices WHERE vendor = ? AND invoice_id = ? AND id != ?
+         AND (received_at < ? OR (received_at = ? AND id < ?)) LIMIT 1`,
+      )
+      .get(r.vendor, r.invoice_id, r.id, r.received_at, r.received_at, r.id);
+    const verdict = evaluateTerms({
+      terms,
+      signer: getAddress(r.signer),
+      vendor,
+      policy: this.policy(),
+      alreadySeen: Boolean(earlier),
+      now: this.nowS(),
+    });
+    if (!verdict.ok || !verdict.route) {
+      this.db
+        .prepare(
+          `UPDATE invoices SET status = 'refused', verdict_ok = 0, checks = ?, route = NULL WHERE id = ?`,
+        )
+        .run(json(verdict.checks), r.id);
+      throw new UserError(
+        `Refused on a fresh check: ${firstRefusal(verdict)?.message ?? 'rules failed'}`,
+        409,
+      );
+    }
+    const route = verdict.route;
+    if (!(await this.deps.chain.isPayable(terms.vendor, route))) {
+      throw new UserError('The registry does not confirm this payout address right now. Not paying.', 409);
+    }
+    if (route.chainId !== this.deps.cfg.payChainId) {
+      throw new UserError(
+        `Wardpay pays on chain ${this.deps.cfg.payChainId}; this invoice is on ${route.chainId}.`,
+        409,
+      );
+    }
+
+    const paymentRequestId = `wardpay-${randomUUID()}`;
+    const started = await hspStart(this.deps.hsp, {
+      merchantName: this.deps.cfg.merchantName,
+      vendorName: vendor?.name ?? 'Vendor',
+      invoiceId: r.invoice_id,
+      orderId: `${r.invoice_id}-${paymentRequestId.slice(-8)}`,
+      paymentRequestId,
+      amountCents: terms.amountCents,
+      chainId: route.chainId,
+      tokenAddress: route.token,
+      payTo: route.payTo,
+      payer,
+      memo: r.memo,
+      maxFeeCents: this.deps.cfg.maxFeeCents,
+    });
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO payments (id, invoice, payment_request_id, flow_id, payer, pay_to, total_raw, started, hsp_mode,
+          status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting-signature', ?)`,
+      )
+      .run(
+        id,
+        r.id,
+        started.paymentRequestId,
+        started.flowId,
+        payer,
+        route.payTo,
+        started.totalRaw.toString(),
+        json(started),
+        this.deps.hsp.mode,
+        this.now(),
+      );
+    return {
+      paymentId: id,
+      hspMode: this.deps.hsp.mode,
+      payTo: route.payTo,
+      payer,
+      vendorName: vendor?.name ?? '',
+      totalRaw: started.totalRaw.toString(),
+      token: {
+        symbol: started.token.symbol,
+        decimals: started.token.decimals,
+        address: getAddress(started.token.address),
+      },
+      quoteExpiresAt: started.prepared.quote_expires_at,
+      merchantName: this.deps.cfg.merchantName,
+      signable: JSON.parse(json(started.signable)) as Record<string, unknown>,
+    };
+  }
+
+  async finishPayment(paymentId: string, signature: string) {
+    if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) throw new UserError('signature must be 65 bytes of hex');
+    const p = this.db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId) as PaymentRow | undefined;
+    if (!p) throw new UserError('payment not found', 404);
+    if (p.status !== 'awaiting-signature')
+      throw new UserError('This payment was already submitted or abandoned.', 409);
+    const started = reviveStarted(p.started);
+    // Claim the row first so two requests can't both submit.
+    const claim = this.db
+      .prepare(`UPDATE payments SET status = 'submitting' WHERE id = ? AND status = 'awaiting-signature'`)
+      .run(p.id);
+    if (claim.changes !== 1) throw new UserError('This payment is already being submitted.', 409);
+    try {
+      await hspFinish(this.deps.hsp, started, signature as Hex);
+    } catch (error) {
+      this.db.prepare(`UPDATE payments SET status = 'awaiting-signature' WHERE id = ?`).run(p.id);
+      throw error;
+    }
+    this.db
+      .prepare(`UPDATE payments SET status = 'payment-submitted', submitted_at = ? WHERE id = ?`)
+      .run(this.now(), p.id);
+    this.db.prepare(`UPDATE invoices SET status = 'paying' WHERE id = ?`).run(p.invoice);
+    return this.refreshPayment(p.id);
+  }
+
+  /** Ask HSP for the status; on success, confirm the transfer on chain independently (live mode). */
+  async refreshPayment(paymentId: string): Promise<PaymentView> {
+    const p = this.db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId) as PaymentRow | undefined;
+    if (!p) throw new UserError('payment not found', 404);
+    if (p.status === 'awaiting-signature' || p.status === 'abandoned' || p.status === 'submitting')
+      return this.paymentView(p);
+    if (SUCCESS.has(p.status) && p.status === 'payment-finalized') return this.paymentView(p);
+
+    const s = await queryPayment(this.deps.hsp, p.payment_request_id, this.deps.cfg.merchantName);
+    let onchain = p.onchain_verified;
+    if (SUCCESS.has(s.status) && s.txHash && p.hsp_mode === 'live' && onchain !== 1) {
+      const started = reviveStarted(p.started);
+      const ok = await this.deps.chain.verifyTransfer(s.txHash, {
+        token: getAddress(started.token.address),
+        from: getAddress(p.payer),
+        to: getAddress(p.pay_to),
+        value: BigInt(p.total_raw),
+      });
+      onchain = ok ? 1 : 0;
+    }
+    const settled = SUCCESS.has(s.status) ? (p.settled_at ?? this.now()) : null;
+    this.db
+      .prepare(
+        `UPDATE payments SET status = ?, status_reason = ?, tx_hash = ?, attribution_verified = ?, onchain_verified = ?,
+           settled_at = ? WHERE id = ?`,
+      )
+      .run(
+        s.status,
+        s.statusReason.slice(0, 300),
+        s.txHash,
+        s.attributionVerified ? 1 : 0,
+        onchain,
+        settled,
+        p.id,
+      );
+    if (SUCCESS.has(s.status))
+      this.db.prepare(`UPDATE invoices SET status = 'paid' WHERE id = ?`).run(p.invoice);
+    if (FAILED.has(s.status))
+      this.db.prepare(`UPDATE invoices SET status = 'ready' WHERE id = ?`).run(p.invoice);
+    return this.paymentView(
+      this.db.prepare('SELECT * FROM payments WHERE id = ?').get(p.id) as unknown as PaymentRow,
+    );
+  }
+
+  // ------------------------------------------------------------ ledger, stats
+
+  ledger(): LedgerRow[] {
+    return this.invoices(10_000).map((i) => ({
+      invoiceId: i.invoiceId,
+      vendorName: i.vendorName,
+      vendorOwner: i.vendor,
+      amountUsd: i.amountUsd,
+      chainId: i.chainId,
+      token: i.token,
+      payTo: i.route?.payTo ?? i.payTo,
+      outcome: i.status === 'paid' ? 'paid' : i.status === 'refused' ? 'refused' : 'pending',
+      reason: i.refusal ? `${i.refusal.rule ?? ''} ${i.refusal.message}`.trim() : '',
+      hspPaymentRequestId: i.payment?.paymentRequestId ?? '',
+      txHash: i.payment?.txHash ?? '',
+      receivedAt: new Date(i.receivedAt).toISOString(),
+      settledAt: i.payment?.settledAt ? new Date(i.payment.settledAt).toISOString() : '',
+    }));
+  }
+
+  ledgerCsv(): string {
+    return ledgerToCsv(this.ledger());
+  }
+
+  /** The proof numbers, computed from stored rows only. */
+  stats() {
+    const invoices = this.invoices(100_000);
+    const refused = invoices.filter((i) => i.status === 'refused');
+    const byRule: Record<string, number> = {};
+    for (const i of refused) {
+      for (const c of i.checks) if (!c.ok && c.rule) byRule[c.rule] = (byRule[c.rule] ?? 0) + 1;
+    }
+    const payments = this.db
+      .prepare(`SELECT * FROM payments WHERE settled_at IS NOT NULL AND submitted_at IS NOT NULL`)
+      .all() as unknown as PaymentRow[];
+    const live = payments.filter((p) => p.hsp_mode === 'live');
+    const secs = live.map((p) => ((p.settled_at ?? 0) - (p.submitted_at ?? 0)) / 1000).sort((a, b) => a - b);
+    const median = secs.length ? (secs[Math.floor((secs.length - 1) / 2)] ?? 0) : null;
+    return {
+      invoices: invoices.length,
+      paid: invoices.filter((i) => i.status === 'paid').length,
+      refused: refused.length,
+      refusedByRule: byRule,
+      livePayments: live.length,
+      livePaymentsVerifiedOnChain: live.filter((p) => p.onchain_verified === 1).length,
+      simulatedPayments: payments.length - live.length,
+      medianSecondsToSafe: median,
+    };
+  }
+}
