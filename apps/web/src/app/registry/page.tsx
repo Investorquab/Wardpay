@@ -92,15 +92,14 @@ export default function RegistryPage() {
             ) : null}
           </section>
         </>
-      ) : (
-        <DeployRegistry />
-      )}
+      ) : null}
+      <DeployRegistry existing={Boolean(registry)} />
     </main>
   );
 }
 
 /** Deploy the registry from your own wallet: no keys on any server. */
-function DeployRegistry() {
+function DeployRegistry({ existing }: { existing: boolean }) {
   const { address } = useConnection();
   const chainId = useChainId();
   const switchChain = useSwitchChain();
