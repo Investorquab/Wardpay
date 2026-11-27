@@ -257,5 +257,4 @@ docs/screenshots/     images used here
   - [viem](https://viem.sh) (MIT), [wagmi](https://wagmi.sh) (MIT), [Next.js](https://nextjs.org) (MIT);
   - [Hardhat](https://hardhat.org) (MIT), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT), Tailwind CSS (MIT).
 - Font: Public Sans (SIL Open Font License).
-- How AI was used: [`AI_USAGE.md`](AI_USAGE.md).
 - Licence: [MIT](LICENSE).
