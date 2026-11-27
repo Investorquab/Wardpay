@@ -6,7 +6,8 @@
   "scripts": {
     "build": "hardhat build",
     "test": "hardhat test",
-    "typecheck": "hardhat build --quiet && tsc --noEmit -p tsconfig.json"
+    "typecheck": "hardhat build --quiet && tsc --noEmit -p tsconfig.json",
+    "export-abi": "hardhat build --quiet && node scripts/export-abi.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-viem": "5.0.7",
@@ -14,5 +15,8 @@
     "hardhat": "3.23.0",
     "typescript": "7.0.2",
     "viem": "2.58.8"
+  },
+  "dependencies": {
+    "@wardpay/core": "workspace:*"
   }
 }
