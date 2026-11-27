@@ -228,13 +228,9 @@ export class MockHspClient implements HspClient {
       }
 
       case 'finalize_payment': {
-        const payload = args.payment_payload as {
-          accepted?: { payTo?: string };
-          payload?: { authorization?: unknown };
-        };
-        const o = [...this.orders.values()].find(
-          (x) => x.payTo && x.eip712 && isAddressEqual(x.payTo, payload?.accepted?.payTo as Address),
-        );
+        const mandateId = (args.payment_mandate_contents as { payment_mandate_id?: unknown })
+          ?.payment_mandate_id;
+        const o = typeof mandateId === 'string' ? this.byRequestId.get(mandateId) : undefined;
         if (!o?.eip712 || !o.payer) throw new HspToolError(name, 'unknown payment payload');
         const signature = String(args.signature) as Hex;
         const e = o.eip712 as {
