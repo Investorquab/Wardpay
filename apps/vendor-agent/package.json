@@ -1,0 +1,24 @@
+{
+  "name": "@wardpay/vendor-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A vendor's billing agent: signs payment terms and sends them to a Wardpay payer. CLI and MCP server.",
+  "bin": { "wardpay-vendor": "./dist/cli.js", "wardpay-vendor-mcp": "./dist/mcp.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@wardpay/core": "workspace:*",
+    "viem": "2.58.8",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

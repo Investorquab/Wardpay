@@ -1,0 +1,52 @@
+#!/usr/bin/env node
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { readEnv, VendorAgent } from './agent.js';
+
+/**
+ * The vendor's billing agent as an MCP server (stdio), so an AI agent such as Claude can send
+ * invoices to Wardpay customers. It can only ever ask to be paid at the registered address.
+ */
+const agent = new VendorAgent(readEnv());
+const server = new McpServer({ name: 'wardpay-vendor', version: '0.1.0' });
+
+server.registerTool(
+  'send_invoice',
+  {
+    description:
+      'Sign payment terms with the vendor’s agent key and send them to the Wardpay customer. The payout address is read from the on-chain PayeeRegistry; it cannot be chosen here. Returns whether the customer accepted the invoice.',
+    inputSchema: {
+      invoiceId: z
+        .string()
+        .regex(/^[A-Za-z0-9._:/-]{1,64}$/)
+        .describe('Your invoice number, e.g. INV-2026-0042'),
+      amountUsd: z
+        .string()
+        .regex(/^\d{1,9}(\.\d{1,2})?$/)
+        .describe('Amount in US dollars, e.g. 120.00'),
+      memo: z.string().max(280).describe('What the invoice is for'),
+      expiresInDays: z.number().min(1).max(90).optional(),
+    },
+  },
+  async ({ invoiceId, amountUsd, memo, expiresInDays }) => {
+    const r = await agent.send({ invoiceId, amountUsd, memo, ...(expiresInDays ? { expiresInDays } : {}) });
+    const text = r.accepted
+      ? `Accepted. ${r.invoice?.invoiceId} is ready for the customer to pay. Wardpay id: ${r.invoice?.id}`
+      : r.invoice
+        ? `Refused by rule ${r.invoice.refusal?.rule}: ${r.invoice.refusal?.message}`
+        : `Not accepted (${r.status}): ${r.error ?? 'unknown error'}`;
+    return { content: [{ type: 'text', text }], isError: !r.accepted };
+  },
+);
+
+server.registerTool(
+  'check_invoice',
+  {
+    description: 'See whether an invoice sent to Wardpay is ready, being paid, paid, or refused.',
+    inputSchema: { id: z.string().uuid().describe('The Wardpay invoice id returned by send_invoice') },
+  },
+  async ({ id }) => ({ content: [{ type: 'text', text: JSON.stringify(await agent.check(id), null, 2) }] }),
+);
+
+await server.connect(new StdioServerTransport());
