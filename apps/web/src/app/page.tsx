@@ -50,7 +50,7 @@ export default async function Home() {
             </Link>
           </div>
           <p className="mt-4 text-sm text-ink-soft">
-            No sign-up. The demo company already has vendors and weeks of bills.
+            No sign-up. Send forged invoices through the real checks and watch each one get stamped.
           </p>
         </div>
 
