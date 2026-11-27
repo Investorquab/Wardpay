@@ -10,10 +10,10 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
-    "check": "pnpm lint && pnpm -F @wardpay/core build && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm -F @wardpay/core -F @wardpay/hsp build && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "typescript": "7.0.2"
+    "typescript": "5.9.3"
   }
 }
