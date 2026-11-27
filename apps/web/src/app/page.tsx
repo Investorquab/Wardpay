@@ -1,0 +1,194 @@
+import Link from 'next/link';
+import { connection } from 'next/server';
+import { Stamp } from '@/components/stamp';
+import { wardpay } from '@/server/app';
+import { config } from '@/server/config';
+
+const RULES: Array<[string, string]> = [
+  ['R1', 'The invoice asks to pay an address the vendor never registered.'],
+  ['R2', 'The right address, on a chain the vendor doesn’t use.'],
+  ['R3', 'The right address, in a token the vendor doesn’t accept.'],
+  ['R4', 'An address change that is still inside its 72-hour wait.'],
+  ['R5', 'An invoice number this vendor already sent.'],
+  ['R6', 'An amount above the limit you set for this vendor.'],
+  ['R7', 'Terms that have expired, or are dated in the future.'],
+  ['R8', 'Terms signed by a key that isn’t the vendor’s owner or agent.'],
+  ['R9', 'HSP prepares a transfer that differs from what you approved.'],
+  ['R10', 'A vendor you never approved, or an invoice meant for someone else.'],
+];
+
+export default async function Home() {
+  await connection();
+  const cfg = config();
+  let stats: ReturnType<ReturnType<typeof wardpay>['stats']> | null = null;
+  try {
+    stats = wardpay().stats();
+  } catch {
+    stats = null;
+  }
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
+      <section className="grid items-center gap-10 py-10 lg:grid-cols-[1.05fr_1fr] lg:py-16">
+        <div>
+          <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-6xl">
+            Pay the vendor.
+            <br />
+            Not the impostor.
+          </h1>
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
+            Wardpay is the payment agent for your company’s bills. Vendors’ billing agents send it signed
+            payment terms, and it pays through HashKey’s HSP, but only to the payout address the vendor
+            registered on HSK Chain. Changing that address takes 72 hours, in public.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link href="/app" className="rounded bg-ink px-5 py-3 font-semibold text-paper hover:opacity-90">
+              Try the demo
+            </Link>
+            <Link href="/vendor" className="rounded border border-ink px-5 py-3 font-semibold hover:bg-sheet">
+              Register as a vendor
+            </Link>
+          </div>
+          <p className="mt-4 text-sm text-ink-soft">
+            No sign-up. The demo company already has vendors and weeks of bills.
+          </p>
+        </div>
+
+        <ForgedInvoice />
+      </section>
+
+      <section className="border-t border-rule py-12">
+        <h2 className="text-2xl font-extrabold tracking-tight">How a bill gets paid</h2>
+        <ol className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            [
+              'Vendor registers',
+              'Once, from their own wallet: where they get paid (chain, token, address) and which agent key may send invoices.',
+            ],
+            [
+              'Agent sends terms',
+              'The vendor’s billing agent signs the invoice as EIP-712 terms and posts them to Wardpay.',
+            ],
+            [
+              'Wardpay checks',
+              'Ten rules run in code against the registry as it is right now. Any refusal wins; no model decides.',
+            ],
+            [
+              'You sign, HSP pays',
+              'You approve and sign once in your wallet. HSP’s Gateway moves the stablecoin, and Wardpay confirms it on chain.',
+            ],
+          ].map(([title, body], i) => (
+            <li key={title} className="sheet p-5">
+              <span className="text-sm font-semibold text-ink-soft">Step {i + 1}</span>
+              <h3 className="mt-1 text-lg font-bold">{title}</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">{body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="grid gap-10 border-t border-rule py-12 lg:grid-cols-[1fr_1.3fr]">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight">What it refuses</h2>
+          <p className="mt-3 max-w-md leading-relaxed text-ink-soft">
+            Fake invoices and swapped payee details cost US businesses about $3 billion in 2025 (FBI IC3).
+            When agents pay agents, the attack is one changed field. Each of these has a test and a button in
+            the demo.
+          </p>
+          {stats ? (
+            <dl className="mt-8 grid max-w-sm grid-cols-2 gap-x-6 gap-y-4">
+              <Stat label="Invoices checked" value={stats.invoices} />
+              <Stat label="Refused" value={stats.refused} />
+              <Stat label="Paid through HSP (live)" value={stats.livePayments} />
+              <Stat label="Confirmed on chain" value={stats.livePaymentsVerifiedOnChain} />
+            </dl>
+          ) : null}
+        </div>
+        <table className="w-full text-left text-[15px]">
+          <tbody>
+            {RULES.map(([rule, text]) => (
+              <tr key={rule} className="border-b border-rule align-top">
+                <th scope="row" className="w-14 py-2.5 pr-3 font-bold text-refuse">
+                  {rule}
+                </th>
+                <td className="py-2.5 leading-snug">{text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <footer className="border-t border-rule pt-8 text-sm leading-relaxed text-ink-soft">
+        <p>
+          Built for the HSK Chain Horizon Hackathon, Seoul, on HSK Chain and HSP Agentic Payment.{' '}
+          {cfg.hspMode === 'live'
+            ? 'Payments run on HSP’s test environment with test USDC.'
+            : 'HSP is simulated on this server right now; no funds move.'}{' '}
+          Not audited by a third party.
+        </p>
+      </footer>
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <dt className="text-sm text-ink-soft">{label}</dt>
+      <dd className="text-3xl font-extrabold">{value}</dd>
+    </div>
+  );
+}
+
+/** The hero: a real-looking forged invoice, stamped. */
+function ForgedInvoice() {
+  return (
+    <figure
+      className="sheet relative mx-auto w-full max-w-md p-6 sm:p-8"
+      aria-label="A forged invoice, refused"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-ink-soft">Invoice from</p>
+          <p className="text-lg font-bold">Studio Hosting Ltd.</p>
+        </div>
+        <p className="text-right text-sm text-ink-soft">
+          INV-2026-0042
+          <br />
+          27 Nov 2026
+        </p>
+      </div>
+      <table className="mt-6 w-full text-[15px]">
+        <tbody>
+          <tr className="border-b border-rule">
+            <td className="py-2">November hosting</td>
+            <td className="py-2 text-right font-semibold">$1,240.00</td>
+          </tr>
+          <tr>
+            <td className="py-2 font-bold">Total due</td>
+            <td className="py-2 text-right font-extrabold">$1,240.00 USDC</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="mt-5 space-y-2 rounded border border-rule p-3 text-sm">
+        <p>
+          <span className="text-ink-soft">Pay to </span>
+          <span className="addr font-semibold text-refuse line-through decoration-2">0x7d2E…c41A</span>
+          <span className="text-ink-soft"> (“our new account”)</span>
+        </p>
+        <p>
+          <span className="text-ink-soft">Registered on HSK Chain </span>
+          <span className="addr font-semibold">0x52b9…0e19</span>
+        </p>
+      </div>
+      <div className="mt-6 flex items-end justify-between gap-4">
+        <p className="min-w-0 flex-1 text-sm leading-snug text-ink-soft">
+          Signed by the vendor’s own billing agent. Its key was stolen.
+        </p>
+        <Stamp tone="refuse" size="lg" detail="Rule R1" fresh>
+          Refused
+        </Stamp>
+      </div>
+    </figure>
+  );
+}

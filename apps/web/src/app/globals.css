@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #e8efea;
+  --sheet: #f6f9f6;
+  --ink: #15243b;
+  --ink-soft: #4b5b6e;
+  --rule: #bccbc2;
+  --refuse: #b8262b;
+  --approve: #2048a8;
+  --wait: #a56a12;
+  --focus: #2048a8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101a26;
+    --sheet: #172334;
+    --ink: #e4ece6;
+    --ink-soft: #9fb0bf;
+    --rule: #2c3d50;
+    --refuse: #ff6b6f;
+    --approve: #7fa2ff;
+    --wait: #e2a94a;
+    --focus: #7fa2ff;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-refuse: var(--refuse);
+  --color-approve: var(--approve);
+  --color-wait: var(--wait);
+  --font-sans: var(--font-public-sans);
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-public-sans), system-ui, sans-serif;
+  font-feature-settings: "tnum" 1;
+  /* Security-paper texture: two faint crossing line fields, like a cheque background. */
+  background-image:
+    repeating-linear-gradient(
+      118deg,
+      color-mix(in srgb, var(--rule) 22%, transparent) 0 1px,
+      transparent 1px 9px
+    ),
+    repeating-linear-gradient(
+      62deg,
+      color-mix(in srgb, var(--rule) 14%, transparent) 0 1px,
+      transparent 1px 13px
+    );
+  min-height: 100dvh;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.sheet {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  box-shadow:
+    0 1px 0 var(--rule),
+    0 18px 40px -28px color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+/* Ledger rows: ruled like an accounts book. */
+.ledger-row + .ledger-row {
+  border-top: 1px solid var(--rule);
+}
+
+/* The rubber stamp: the one bold element. */
+.stamp {
+  --stamp: var(--approve);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.35rem 0.9rem 0.4rem;
+  border: 3px solid var(--stamp);
+  border-radius: 6px;
+  outline: 1.5px solid var(--stamp);
+  outline-offset: 3px;
+  color: var(--stamp);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+  transform: rotate(-7deg);
+  filter: url(#stamp-ink);
+  mix-blend-mode: multiply;
+  user-select: none;
+}
+@media (prefers-color-scheme: dark) {
+  .stamp {
+    mix-blend-mode: normal;
+  }
+}
+.stamp[data-tone="refuse"] {
+  --stamp: var(--refuse);
+}
+.stamp[data-tone="wait"] {
+  --stamp: var(--wait);
+}
+.stamp small {
+  font-size: 0.62em;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+
+@keyframes stamp-down {
+  0% {
+    transform: rotate(-7deg) scale(1.9);
+    opacity: 0;
+  }
+  60% {
+    transform: rotate(-7deg) scale(0.94);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-7deg) scale(1);
+  }
+}
+.stamp[data-fresh="true"] {
+  animation: stamp-down 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp[data-fresh="true"] {
+    animation: none;
+  }
+}
+
+.addr {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
