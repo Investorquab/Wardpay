@@ -1,0 +1,6 @@
+[Unit]
+Description=Back up the Wardpay database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wardpay-backup

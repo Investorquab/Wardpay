@@ -1,0 +1,40 @@
+[Unit]
+Description=Wardpay (payee-verified payments over HSP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wardpay
+Group=wardpay
+WorkingDirectory=/opt/wardpay/current/apps/web/.next/standalone/apps/web
+EnvironmentFile=/etc/wardpay/wardpay.env
+Environment=NODE_ENV=production PORT=3000 HOSTNAME=127.0.0.1 DATA_DIR=/var/lib/wardpay NEXT_TELEMETRY_DISABLED=1
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server.js
+Restart=on-failure
+RestartSec=3
+
+# Hardening: no privileges, read-only system, writes only to the data folder.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/wardpay
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
