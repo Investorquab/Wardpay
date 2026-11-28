@@ -55,6 +55,11 @@ export class MockHspClient implements HspClient {
   private readonly byRequestId = new Map<string, MockOrder>();
   private readonly timeline: NonNullable<MockOptions['timeline']>;
   private readonly now: () => number;
+
+  /** How many payments were submitted (tests use it to prove nothing was paid twice). */
+  submittedCount(): number {
+    return [...this.byRequestId.values()].filter((o) => o.submittedAt !== undefined).length;
+  }
   tamper: MockOptions['tamper'];
 
   constructor(options: MockOptions = {}) {

@@ -101,6 +101,21 @@ async function body(t: Terms, by = agent) {
   );
 }
 
+async function signStart(start: { signable: unknown }) {
+  const s = start.signable as { domain: unknown; types: unknown; message: Record<string, string> };
+  return payer.signTypedData({
+    domain: s.domain,
+    types: s.types,
+    primaryType: 'TransferWithAuthorization',
+    message: {
+      ...s.message,
+      value: BigInt(s.message.value ?? 0),
+      validAfter: BigInt(s.message.validAfter ?? 0),
+      validBefore: BigInt(s.message.validBefore ?? 0),
+    },
+  } as unknown as Parameters<typeof payer.signTypedData>[0]);
+}
+
 async function payInFull(invoiceId: string, actor: `0x${string}` | null = null) {
   const start = await wp.startPayment(invoiceId, payer.address, actor);
   const s = start.signable as { domain: unknown; types: unknown; message: Record<string, string> };
@@ -391,5 +406,30 @@ describe('error answers', () => {
     const mismatch = Object.assign(new Error('wrong payee'), { name: 'PaymentMismatchError' });
     expect(errorResponse(mismatch).status).toBe(409);
     expect(errorResponse(new Error('boom')).status).toBe(500);
+  });
+});
+
+describe('security: one invoice is paid at most once', () => {
+  it('refuses a second payment when two were started at the same moment (race)', async () => {
+    const inv = await wp.intake(await body(terms()));
+    const [a, b] = await Promise.all([
+      wp.startPayment(inv.id, payer.address),
+      wp.startPayment(inv.id, payer.address),
+    ]);
+    const [sigA, sigB] = await Promise.all([signStart(a), signStart(b)]);
+    await wp.finishPayment(a.paymentId, sigA);
+    await expect(wp.finishPayment(b.paymentId, sigB)).rejects.toThrow(/already/i);
+    expect(hsp.submittedCount()).toBe(1);
+  });
+
+  it('refuses to finish an older payment once another one was submitted', async () => {
+    const inv = await wp.intake(await body(terms()));
+    const a = await wp.startPayment(inv.id, payer.address);
+    const sigA = await signStart(a);
+    const b = await wp.startPayment(inv.id, payer.address);
+    const sigB = await signStart(b);
+    await wp.finishPayment(b.paymentId, sigB);
+    await expect(wp.finishPayment(a.paymentId, sigA)).rejects.toThrow(/already|abandoned/i);
+    expect(hsp.submittedCount()).toBe(1);
   });
 });

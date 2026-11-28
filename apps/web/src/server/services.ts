@@ -464,11 +464,22 @@ export class Wardpay {
     if (p.status !== 'awaiting-signature')
       throw new UserError('This payment was already submitted or abandoned.', 409);
     const started = reviveStarted(p.started);
-    // Claim the row first so two requests can't both submit.
+    // Claim the row atomically: only if it is still awaiting a signature AND no other payment for the
+    // same invoice is being submitted, submitted or settled. Two payments started at the same moment
+    // can't both go through (one invoice is paid at most once).
     const claim = this.db
-      .prepare(`UPDATE payments SET status = 'submitting' WHERE id = ? AND status = 'awaiting-signature'`)
+      .prepare(
+        `UPDATE payments SET status = 'submitting'
+         WHERE id = ? AND status = 'awaiting-signature'
+           AND NOT EXISTS (
+             SELECT 1 FROM payments other
+             WHERE other.invoice = payments.invoice AND other.id != payments.id
+               AND other.status NOT IN ('awaiting-signature', 'abandoned', 'payment-failed')
+           )`,
+      )
       .run(p.id);
-    if (claim.changes !== 1) throw new UserError('This payment is already being submitted.', 409);
+    if (claim.changes !== 1)
+      throw new UserError('Another payment for this invoice is already submitted, or this one was.', 409);
     try {
       await hspFinish(this.deps.hsp, started, signature as Hex);
     } catch (error) {
@@ -478,6 +489,12 @@ export class Wardpay {
     this.db
       .prepare(`UPDATE payments SET status = 'payment-submitted', submitted_at = ? WHERE id = ?`)
       .run(this.now(), p.id);
+    // Any other payment still waiting for a signature on this invoice can never be used now.
+    this.db
+      .prepare(
+        `UPDATE payments SET status = 'abandoned' WHERE invoice = ? AND id != ? AND status = 'awaiting-signature'`,
+      )
+      .run(p.invoice, p.id);
     this.db.prepare(`UPDATE invoices SET status = 'paying' WHERE id = ?`).run(p.invoice);
     return this.refreshPayment(p.id);
   }
