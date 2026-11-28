@@ -51,6 +51,8 @@ const toUint = (v: unknown): bigint | undefined => {
   if (typeof v === 'bigint') return v >= 0n ? v : undefined;
   if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? BigInt(v) : undefined;
   if (typeof v === 'string' && /^[0-9]{1,78}$/.test(v)) return BigInt(v);
+  // HSP may send numbers as 0x-hex (for example chainId "0xaa36a7" for Ethereum Sepolia).
+  if (typeof v === 'string' && /^0x[0-9a-fA-F]{1,64}$/.test(v)) return BigInt(v);
   return undefined;
 };
 const asAddress = (v: unknown): Address | undefined =>

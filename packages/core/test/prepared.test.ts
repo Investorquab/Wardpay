@@ -57,6 +57,24 @@ describe('checkPreparedPayment (R9)', () => {
     expect(sig).toMatch(/^0x[0-9a-f]{130}$/);
   });
 
+  it('accepts numbers written as 0x-hex, as HSP sends them (chainId 0x85 is 133)', () => {
+    const r = checkPreparedPayment(
+      prepared({
+        domain: { chainId: '0x85' },
+        message: { value: '0x7270e00', validBefore: `0x${(NOW + 300).toString(16)}` },
+      }),
+      approved,
+      NOW,
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.signable.domain.chainId).toBe(133);
+  });
+
+  it('still refuses another chain written as hex', () => {
+    const r = checkPreparedPayment(prepared({ domain: { chainId: '0xaa36a7' } }), approved, NOW);
+    expect(r.ok).toBe(false);
+  });
+
   it('accepts a total that includes a fee within the cap', () => {
     expect(checkPreparedPayment(prepared({ total: '120400000' }), approved, NOW).ok).toBe(true);
   });
