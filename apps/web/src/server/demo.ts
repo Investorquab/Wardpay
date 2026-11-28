@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { serializeSignedTerms, type Terms, type TermsDomain, termsTypedData } from '@wardpay/core';
-import { MockHspClient, PaymentMismatchError, startPayment } from '@wardpay/hsp';
+import { MockHspClient, startPayment } from '@wardpay/hsp';
 import { type Address, getAddress, type Hex } from 'viem';
 import { generatePrivateKey, type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import type { WardpayConfig } from './config';
@@ -153,7 +153,7 @@ export async function runAttack(
           maxFeeCents: cfg.maxFeeCents,
         });
       } catch (error) {
-        if (error instanceof PaymentMismatchError) {
+        if (error instanceof Error && error.name === 'PaymentMismatchError') {
           return { gateway: { refused: true, rule: 'R9', message: error.message } };
         }
         throw error;

@@ -1,22 +1,30 @@
-import { HspToolError, HspUnavailableError, PaymentMismatchError } from '@wardpay/hsp';
 import { UserError } from './errors';
+
+/**
+ * Errors are recognised by name, not by class: Next.js can bundle a module into several server
+ * chunks, so an error thrown by the shared Wardpay instance may come from another copy of the class.
+ */
+const named = (error: unknown, name: string): error is Error & Record<string, unknown> =>
+  error instanceof Error && error.name === name;
 
 /** Turn known errors into clear JSON answers; anything else is a 500 without internals. */
 export function errorResponse(error: unknown): Response {
-  if (error instanceof UserError) return Response.json({ error: error.message }, { status: error.status });
-  if (error instanceof PaymentMismatchError) {
+  if (named(error, 'UserError') && typeof error.status === 'number') {
+    return Response.json({ error: error.message }, { status: error.status });
+  }
+  if (named(error, 'PaymentMismatchError')) {
     return Response.json(
       { error: `Refused before signing (R9): ${error.message}`, code: 'R9' },
       { status: 409 },
     );
   }
-  if (error instanceof HspUnavailableError) {
+  if (named(error, 'HspUnavailableError')) {
     return Response.json(
       { error: 'HSP is not reachable from this server right now.', code: 'hsp_unavailable' },
       { status: 503 },
     );
   }
-  if (error instanceof HspToolError) {
+  if (named(error, 'HspToolError')) {
     return Response.json(
       { error: `HSP refused: ${error.message.slice(0, 300)}`, code: 'hsp_error' },
       { status: 502 },

@@ -377,3 +377,19 @@ describe('companies', () => {
     expect(w.payers.vendors('acme-studio').map((v) => v.owner)).toEqual([owner.address]);
   });
 });
+
+describe('error answers', () => {
+  it('keeps the status of a UserError from another bundled copy of the class', async () => {
+    const { errorResponse } = await import('../src/server/http');
+    class OtherCopy extends Error {
+      status = 401;
+      name = 'UserError';
+    }
+    const res = errorResponse(new OtherCopy('Sign in first.'));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Sign in first.' });
+    const mismatch = Object.assign(new Error('wrong payee'), { name: 'PaymentMismatchError' });
+    expect(errorResponse(mismatch).status).toBe(409);
+    expect(errorResponse(new Error('boom')).status).toBe(500);
+  });
+});

@@ -13,7 +13,6 @@ import {
   type SignedTerms,
   type Terms,
   type TermsDomain,
-  TermsFormatError,
   type VendorRecord,
 } from '@wardpay/core';
 import {
@@ -191,7 +190,7 @@ export class Wardpay {
     try {
       signed = parseSignedTerms(body);
     } catch (error) {
-      if (error instanceof TermsFormatError) throw new UserError(error.message);
+      if (error instanceof Error && error.name === 'TermsFormatError') throw new UserError(error.message);
       throw error;
     }
     const signer = await recoverTermsSigner(this.deps.domain, signed).catch(() => {
