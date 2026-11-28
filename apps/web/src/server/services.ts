@@ -199,9 +199,7 @@ export class Wardpay {
     // Invoices only reach companies that use this Wardpay; nothing is stored for unknown payer IDs.
     this.payers.require(signed.terms.payer);
     const vendor = await this.deps.chain.readVendor(signed.terms.vendor);
-    const seen = this.db
-      .prepare('SELECT 1 FROM invoices WHERE payer = ? AND vendor = ? AND invoice_id = ? LIMIT 1')
-      .get(signed.terms.payer, signed.terms.vendor, signed.terms.invoiceId);
+    const seen = this.seenGenuine(signed.terms.payer, signed.terms.vendor, signed.terms.invoiceId);
     const verdict = evaluateTerms({
       terms: signed.terms,
       signer,
@@ -241,6 +239,33 @@ export class Wardpay {
         this.now(),
       );
     return this.invoice(id);
+  }
+
+  /**
+   * Was this (payer, vendor, invoice number) already received with a signature the vendor really
+   * made (R8 passed)? Forgeries signed by anyone else don't count, so they can't squat a number.
+   * With `before`, only invoices received earlier than that one count.
+   */
+  private seenGenuine(
+    payer: string,
+    vendor: string,
+    invoiceId: string,
+    before?: { id: string; receivedAt: number },
+  ): boolean {
+    const rows = this.db
+      .prepare(
+        'SELECT id, received_at, checks FROM invoices WHERE payer = ? AND vendor = ? AND invoice_id = ?',
+      )
+      .all(payer, vendor, invoiceId) as Array<{ id: string; received_at: number; checks: string }>;
+    return rows.some((row) => {
+      if (before) {
+        if (row.id === before.id) return false;
+        if (row.received_at > before.receivedAt) return false;
+        if (row.received_at === before.receivedAt && row.id > before.id) return false;
+      }
+      const checks = JSON.parse(row.checks) as Check[];
+      return checks.some((c) => c.code === 'SIGNATURE' && c.ok);
+    });
   }
 
   // -------------------------------------------------------------------- reads
@@ -369,12 +394,10 @@ export class Wardpay {
       memo: r.memo,
     };
     const vendor = await this.deps.chain.readVendor(terms.vendor);
-    const earlier = this.db
-      .prepare(
-        `SELECT 1 FROM invoices WHERE payer = ? AND vendor = ? AND invoice_id = ? AND id != ?
-         AND (received_at < ? OR (received_at = ? AND id < ?)) LIMIT 1`,
-      )
-      .get(r.payer, r.vendor, r.invoice_id, r.id, r.received_at, r.received_at, r.id);
+    const earlier = this.seenGenuine(r.payer, r.vendor, r.invoice_id, {
+      id: r.id,
+      receivedAt: r.received_at,
+    });
     const verdict = evaluateTerms({
       terms,
       signer: getAddress(r.signer),

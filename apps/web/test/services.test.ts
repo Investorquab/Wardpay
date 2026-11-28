@@ -512,3 +512,13 @@ describe('security: an HSP timeout after submitting', () => {
     await expect(wp.startPayment(inv.id, payer.address)).resolves.toBeTruthy();
   });
 });
+
+describe('security: invoice numbers can’t be squatted', () => {
+  it('a forgery signed by someone else does not block the vendor’s real invoice (R5)', async () => {
+    const stranger = privateKeyToAccount(generatePrivateKey());
+    const forged = await wp.intake(await body(terms({ invoiceId: 'INV-1044' }), stranger));
+    expect(forged.refusal?.rule).toBe('R8');
+    const real = await wp.intake(await body(terms({ invoiceId: 'INV-1044' })));
+    expect(real.status).toBe('ready');
+  });
+});
