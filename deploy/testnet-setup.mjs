@@ -4,7 +4,10 @@
 //   node deploy/testnet-setup.mjs wallets          create the wallets (once) and print what to fund
 //   node deploy/testnet-setup.mjs status           balances and registry state
 //   node deploy/testnet-setup.mjs deploy-registry  deploy PayeeRegistry from the payer wallet
-//   node deploy/testnet-setup.mjs register-vendor  register the demo vendor and approve it in Wardpay
+//   node deploy/testnet-setup.mjs deploy-registry --replace   deploy a fresh one even if one is set
+//   node deploy/testnet-setup.mjs register-vendor  register the demo vendor (USDC on HSK testnet and
+//                                                  on Ethereum Sepolia) and approve it in Wardpay
+//   node deploy/testnet-setup.mjs use-sepolia      pay with Circle's test USDC on Ethereum Sepolia
 //
 // After deploy-registry and register-vendor, restart the app: systemctl restart wardpay
 import {
@@ -13,10 +16,12 @@ import {
   appUrl,
   chainFrom,
   core,
+  DEMO_ROUTE_TOKENS,
   EnvFile,
   ERC20,
   isKey,
   newKey,
+  payChainFrom,
   viem,
   WALLETS_ENV,
 } from './lib.mjs';
@@ -50,7 +55,9 @@ function ensureWallets() {
 const addr = (k, file = wallets) => accounts.privateKeyToAccount(file.get(k)).address;
 
 async function balances() {
-  const token = app.get('PAY_TOKEN') || '0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6';
+  const pay = payChainFrom(app);
+  const payPub = viem.createPublicClient({ chain: pay.chain, transport: viem.http(pay.rpc) });
+  const token = pay.token;
   const rows = [
     ['Payer (wallet A: deploys the registry, pays invoices)', addr('PAYER_KEY')],
     ['Vendor owner (wallet B: registers the demo vendor)', addr('VENDOR_OWNER_KEY')],
@@ -58,20 +65,23 @@ async function balances() {
   ];
   for (const [label, a] of rows) {
     const hsk = await pub.getBalance({ address: a });
-    const usdc = await pub
+    const usdc = await payPub
       .readContract({ address: token, abi: ERC20, functionName: 'balanceOf', args: [a] })
       .catch(() => null);
     console.log(
-      `${label}\n  ${a}\n  tHSK ${viem.formatEther(hsk)}   USDC ${usdc === null ? '?' : viem.formatUnits(usdc, 6)}`,
+      `${label}\n  ${a}\n  tHSK ${viem.formatEther(hsk)} (chain ${id})   USDC ${usdc === null ? '?' : viem.formatUnits(usdc, 6)} (chain ${pay.id})`,
     );
   }
 }
 
 async function deployRegistry() {
-  if (app.get('REGISTRY_ADDRESS')) {
-    console.log(`REGISTRY_ADDRESS is already set (${app.get('REGISTRY_ADDRESS')}). Nothing to do.`);
+  if (app.get('REGISTRY_ADDRESS') && !process.argv.includes('--replace')) {
+    console.log(
+      `REGISTRY_ADDRESS is already set (${app.get('REGISTRY_ADDRESS')}). Nothing to do (add --replace for a fresh one).`,
+    );
     return;
   }
+  if (app.get('REGISTRY_ADDRESS')) console.log(`Replacing the registry at ${app.get('REGISTRY_ADDRESS')}.`);
   const wallet = viem.createWalletClient({
     chain,
     transport: viem.http(rpc),
@@ -99,18 +109,27 @@ async function registerVendor() {
   const owner = accounts.privateKeyToAccount(wallets.get('VENDOR_OWNER_KEY'));
   const agent = addr('DEMO_VENDOR_AGENT_KEY', app);
   const payTo = addr('VENDOR_PAYOUT_KEY');
-  const token = app.get('PAY_TOKEN') || '0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6';
-  const payChain = BigInt(app.get('PAY_CHAIN_ID') || '133');
+  const pay = payChainFrom(app);
+  const routes = DEMO_ROUTE_TOKENS.map((r) => ({ ...r, token: viem.getAddress(r.token), payTo }));
+  if (!routes.some((r) => Number(r.chainId) === pay.id && r.token === pay.token))
+    routes.push({ chainId: BigInt(pay.id), token: pay.token, payTo });
   const existing = await core.readVendor(pub, registry, owner.address);
   if (existing) {
+    const covers = existing.routes.some(
+      (r) => r.chainId === pay.id && r.token.toLowerCase() === pay.token.toLowerCase(),
+    );
     console.log(`Demo vendor already registered: ${existing.name} (${owner.address}).`);
+    if (!covers)
+      console.log(
+        `It has no payout route for chain ${pay.id}. A new route waits 72 hours, so for testnet run: deploy-registry --replace, restart, then register-vendor.`,
+      );
   } else {
     const wallet = viem.createWalletClient({ chain, transport: viem.http(rpc), account: owner });
     const hash = await wallet.writeContract({
       address: registry,
       abi: core.PAYEE_REGISTRY_ABI,
       functionName: 'register',
-      args: ['Studio Hosting Ltd. (demo)', agent, [{ chainId: payChain, token, payTo }]],
+      args: ['Studio Hosting Ltd. (demo)', agent, routes],
     });
     const r = await pub.waitForTransactionReceipt({ hash });
     if (r.status !== 'success') throw new Error('register failed');
@@ -147,13 +166,20 @@ if (cmd === 'wallets') {
   if (registry) {
     const v = await core.readVendor(pub, registry, addr('VENDOR_OWNER_KEY'));
     console.log(
-      `Demo vendor: ${v ? `${v.name}, pays ${v.routes.map((r) => r.payTo).join(', ')}` : 'not registered'}`,
+      `Demo vendor: ${v ? `${v.name}, pays ${v.routes.map((r) => `${r.payTo} on chain ${r.chainId}`).join(', ')}` : 'not registered'}`,
     );
   }
 } else if (cmd === 'deploy-registry') {
   await deployRegistry();
 } else if (cmd === 'register-vendor') {
   await registerVendor();
+} else if (cmd === 'use-sepolia') {
+  app.set('PAY_CHAIN_ID', '11155111');
+  app.set('PAY_TOKEN', '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
+  app.set('PAY_RPC_URL', 'https://ethereum-sepolia-rpc.publicnode.com');
+  app.set('PAY_EXPLORER_URL', 'https://sepolia.etherscan.io');
+  app.save();
+  console.log('Payments now use USDC on Ethereum Sepolia (chain 11155111). Now: systemctl restart wardpay');
 } else {
   console.error(`unknown command ${cmd}`);
   process.exit(1);

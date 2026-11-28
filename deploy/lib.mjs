@@ -49,6 +49,36 @@ export function chainFrom(app) {
   return { chain, rpc, id };
 }
 
+/** Where payments settle (PAY_*): Ethereum Sepolia by default, HSK testnet if configured. Never mainnet. */
+export function payChainFrom(app) {
+  const id = Number(app.get('PAY_CHAIN_ID') || '11155111');
+  if (id === 177 || id === 1)
+    throw new Error(`These scripts are for testnet only (PAY_CHAIN_ID=${id} found).`);
+  const rpc =
+    app.get('PAY_RPC_URL') ||
+    (id === 133
+      ? app.get('RPC_URL') || 'https://testnet.hsk.xyz'
+      : 'https://ethereum-sepolia-rpc.publicnode.com');
+  const token =
+    app.get('PAY_TOKEN') ||
+    (id === 133
+      ? '0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6'
+      : '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
+  const chain = viem.defineChain({
+    id,
+    name: `Pay chain ${id}`,
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: { default: { http: [rpc] } },
+  });
+  return { chain, rpc, id, token: viem.getAddress(token) };
+}
+
+/** The USDC routes a demo vendor registers: HSK testnet USDC and Sepolia USDC (both eip3009). */
+export const DEMO_ROUTE_TOKENS = [
+  { chainId: 133n, token: '0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6' },
+  { chainId: 11155111n, token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238' },
+];
+
 export const ERC20 = viem.parseAbi(['function balanceOf(address) view returns (uint256)']);
 
 export function appUrl() {

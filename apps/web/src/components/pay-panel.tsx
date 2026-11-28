@@ -95,7 +95,7 @@ export function PayPanel({ invoice, onChanged }: { invoice: InvoiceView; onChang
   async function signAndSubmit(start: StartPaymentResponse) {
     try {
       if (chainId !== start.signable.domain.chainId) {
-        await switchChain.mutateAsync({ chainId: start.signable.domain.chainId as 133 | 177 });
+        await switchChain.mutateAsync({ chainId: start.signable.domain.chainId as 133 | 177 | 11155111 });
       }
       setStep({ kind: 'signing', start });
       const m = start.signable.message;

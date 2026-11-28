@@ -2,7 +2,7 @@
 
 **The payment agent that pays the vendor, not the impostor.** Vendors' billing agents send Wardpay signed payment terms, and it pays them through HashKey's HSP, but only to the payout address the vendor registered on HSK Chain. Changing that address takes 72 hours, in public.
 
-Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A2A Settlement (HSP)**. It runs on HSK Chain (testnet 133; the contract deploys to mainnet 177 too).
+Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A2A Settlement (HSP)**. The payee registry runs on HSK Chain (testnet 133; the contract deploys to mainnet 177 too). Payments settle through HSP in Circle's test USDC on Ethereum Sepolia, the test USDC the hackathon provides; HSK testnet USDC works too (`PAY_CHAIN_ID=133`).
 
 ![Wardpay: a forged invoice, stamped refused](docs/screenshots/landing.jpg)
 
@@ -252,7 +252,8 @@ docs/screenshots/     images used here
 ## Limitations
 
 - **HSP is simulated until the HSP team allowlists the server.** Every screen in simulation says so, and no simulated payment counts in the "live" numbers. The rules, the registry and the signatures are real in both modes.
-- **Contract addresses aren't published yet.** The registry is deployed from the developer's wallet: testnet first, then mainnet. The addresses will be listed here once deployed.
+- **Testnet only for now.** The organisers asked for no mainnet during the hackathon. The testnet registry address is listed under Deploy once the live deployment is final.
+- **Two networks.** Vendors' payout addresses are registered on HSK Chain; the test payments settle on Ethereum Sepolia, because that is where the hackathon's test USDC is. A vendor registers a payout route for each chain and token it accepts.
 - **The first registration is trusted on first use.** A payer adds a vendor by its owner address, received from the vendor once, the way a bank payee is added. Wardpay can't stop someone from tricking a payer at that first step.
 - **A stolen owner key** can propose a change. The vendor has 72 hours to see the public event and cancel, but an attacker holding the owner key can cancel the cancel. A guardian or multisig owner is future work.
 - **EIP-3009 tokens only.** USDC is supported; Permit2 tokens are refused. On HSK mainnet, bridged USDC supply is small (about 1,800 on 27 Nov 2026), so mainnet payments would need USDT and Permit2 support.

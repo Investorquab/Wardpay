@@ -61,10 +61,12 @@ export function config(): WardpayConfig {
     registryAddress: address('REGISTRY_ADDRESS'),
     rpcUrl: env('RPC_URL', 'https://testnet.hsk.xyz'),
     explorerUrl: env('EXPLORER_URL', 'https://testnet-explorer.hsk.xyz'),
-    payChainId: Number(env('PAY_CHAIN_ID', '133')),
-    payToken: address('PAY_TOKEN') ?? getAddress('0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6'),
-    payRpcUrl: env('PAY_RPC_URL', env('RPC_URL', 'https://testnet.hsk.xyz')),
-    payExplorerUrl: env('PAY_EXPLORER_URL', env('EXPLORER_URL', 'https://testnet-explorer.hsk.xyz')),
+    // Payments default to Circle's test USDC on Ethereum Sepolia, the USDC the hackathon hands out
+    // and one HSP supports. The registry stays on HSK Chain.
+    payChainId: Number(env('PAY_CHAIN_ID', '11155111')),
+    payToken: address('PAY_TOKEN') ?? getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'),
+    payRpcUrl: env('PAY_RPC_URL', 'https://ethereum-sepolia-rpc.publicnode.com'),
+    payExplorerUrl: env('PAY_EXPLORER_URL', 'https://sepolia.etherscan.io'),
     hspMode,
     hspUrl: env('HSP_MCP_URL', 'https://mcp-qa.hashkeymerchant.com/'),
     merchantName: env('HSP_MERCHANT_NAME', 'Wardpay'),

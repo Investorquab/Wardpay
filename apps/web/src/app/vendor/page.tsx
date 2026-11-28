@@ -7,7 +7,7 @@ import { getAddress, isAddress } from 'viem';
 import { useChainId, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi';
 import { WalletButton } from '@/components/wallet-button';
 import { api, type PublicConfig } from '@/lib/api';
-import { explorerFor } from '@/lib/chains';
+import { chainName, explorerFor } from '@/lib/chains';
 import { short } from '@/lib/format';
 
 const HOURS = (s: bigint, now: number) => Math.max(0, Math.ceil((Number(s) - now) / 3600));
@@ -275,7 +275,9 @@ export default function VendorPage() {
             </label>
             <label className="grid gap-1">
               <span className="font-semibold">Payout address</span>
-              <span className="text-sm text-ink-soft">Where USDC on chain {payChain} should arrive.</span>
+              <span className="text-sm text-ink-soft">
+                Where USDC on {chainName(payChain)} should arrive.
+              </span>
               <input
                 value={payTo}
                 onChange={(e) => setPayTo(e.target.value.trim())}

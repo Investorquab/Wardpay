@@ -1,11 +1,11 @@
 import { createConfig, http, injected } from 'wagmi';
-import { hskMainnet, hskTestnet } from './chains';
+import { ethSepolia, hskMainnet, hskTestnet } from './chains';
 
 /** Browser wallets only (MetaMask, OKX Wallet, Rabby…): the payer signs with their own wallet. */
 export const wagmiConfig = createConfig({
-  chains: [hskTestnet, hskMainnet],
+  chains: [hskTestnet, hskMainnet, ethSepolia],
   connectors: [injected()],
-  transports: { [hskTestnet.id]: http(), [hskMainnet.id]: http() },
+  transports: { [hskTestnet.id]: http(), [hskMainnet.id]: http(), [ethSepolia.id]: http() },
   ssr: true,
 });
 

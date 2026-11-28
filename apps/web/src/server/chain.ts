@@ -19,7 +19,10 @@ export function hskChain(id: number, rpcUrl: string) {
   return defineChain({
     id,
     name: id === 177 ? 'HSK Chain' : id === 133 ? 'HSK Chain Testnet' : `Chain ${id}`,
-    nativeCurrency: { name: 'HSK', symbol: 'HSK', decimals: 18 },
+    nativeCurrency:
+      id === 133 || id === 177
+        ? { name: 'HSK', symbol: 'HSK', decimals: 18 }
+        : { name: 'Ether', symbol: 'ETH', decimals: 18 },
     rpcUrls: { default: { http: [rpcUrl] } },
   });
 }
