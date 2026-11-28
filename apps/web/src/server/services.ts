@@ -197,7 +197,7 @@ export class Wardpay {
       throw new UserError('signature could not be verified');
     });
     // Invoices only reach companies that use this Wardpay; nothing is stored for unknown payer IDs.
-    this.payers.require(signed.terms.payer);
+    const company = this.payers.require(signed.terms.payer);
     const vendor = await this.deps.chain.readVendor(signed.terms.vendor);
     const seen = this.seenGenuine(signed.terms.payer, signed.terms.vendor, signed.terms.invoiceId);
     const verdict = evaluateTerms({
@@ -208,6 +208,13 @@ export class Wardpay {
       alreadySeen: Boolean(seen),
       now: this.nowS(),
     });
+    // Without the vendor's own key (R8), a private company's inbox is off limits: nothing is stored
+    // and none of the other checks is revealed (they would tell a stranger which vendors are
+    // approved and up to what amount). The open demo company keeps forgeries as evidence.
+    const signature = verdict.checks.find((c) => c.code === 'SIGNATURE');
+    if (!company.open && !signature?.ok) {
+      throw new UserError(`Refused (R8): ${signature?.message ?? 'not signed by the vendor'}`, 422);
+    }
     const id = randomUUID();
     const t = signed.terms;
     this.db

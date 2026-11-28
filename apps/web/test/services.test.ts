@@ -522,3 +522,22 @@ describe('security: invoice numbers can’t be squatted', () => {
     expect(real.status).toBe('ready');
   });
 });
+
+describe('security: strangers can’t probe or flood a private company', () => {
+  it('learns nothing about approvals or limits without the vendor’s key, and stores nothing', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    wp.payers.approveVendor(co.id, owner.address, 'Studio Hosting', 100_00n);
+    const stranger = privateKeyToAccount(generatePrivateKey());
+    await expect(
+      wp.intake(await body(terms({ payer: co.id, amountCents: 99_99n }), stranger)),
+    ).rejects.toThrow(/R8/);
+    expect(wp.invoices(co.id)).toHaveLength(0);
+  });
+
+  it('still files the vendor’s own refused invoices as evidence', async () => {
+    const co = wp.payers.create('Night Owl Bakery', payer.address);
+    const inv = await wp.intake(await body(terms({ payer: co.id })));
+    expect(inv.refusal?.rule).toBe('R10');
+    expect(wp.invoices(co.id)).toHaveLength(1);
+  });
+});
