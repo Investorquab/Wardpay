@@ -37,45 +37,85 @@ export default async function Home() {
             Not the impostor.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
-            Wardpay is the payment agent for your company’s bills. Vendors’ billing agents send it signed
-            payment terms, and it pays through HashKey’s HSP, but only to the payout address the vendor
-            registered on HSK Chain. Changing that address takes 72 hours, in public.
+            The most common business payment scam is a real-looking invoice that says “please pay our new
+            account”. Wardpay checks every bill before your company pays it, and pays only the address the
+            vendor registered on HSK Chain. Changing that address takes 72 hours, in public.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/app" className="rounded bg-ink px-5 py-3 font-semibold text-paper hover:opacity-90">
-              Try the demo
+            <Link
+              href="/app#try"
+              className="rounded bg-ink px-5 py-3 font-semibold text-paper hover:opacity-90"
+            >
+              Try it in 60 seconds
             </Link>
-            <Link href="/vendor" className="rounded border border-ink px-5 py-3 font-semibold hover:bg-sheet">
-              Register as a vendor
+            <Link href="#how" className="rounded border border-ink px-5 py-3 font-semibold hover:bg-sheet">
+              How it works
             </Link>
           </div>
           <p className="mt-4 text-sm text-ink-soft">
-            No sign-up. Send forged invoices through the real checks and watch each one get stamped.
+            No wallet or sign-up needed to try it: send fake bills through the real checks and watch each one
+            get stamped.
           </p>
         </div>
 
         <ForgedInvoice />
       </section>
 
-      <section className="border-t border-rule py-12">
+      <section className="border-t border-rule py-12" aria-labelledby="doors-title">
+        <h2 id="doors-title" className="text-2xl font-extrabold tracking-tight">
+          Where do you start?
+        </h2>
+        <div className="mt-6 grid gap-4 md:grid-cols-3">
+          {[
+            {
+              href: '/app#try',
+              title: 'Just looking',
+              body: 'Open the demo company and press the test buttons. Fake bills get refused, the real one can be paid.',
+              cta: 'Try the demo',
+            },
+            {
+              href: '/app',
+              title: 'I pay bills',
+              body: 'Sign in with your wallet, create your company, approve the vendors you work with, then pay checked bills.',
+              cta: 'Go to Pay bills',
+            },
+            {
+              href: '/vendor',
+              title: 'I send bills',
+              body: 'Register where you get paid, once. Your billing agent then sends invoices that customers can trust.',
+              cta: 'Go to Get paid',
+            },
+          ].map((d) => (
+            <Link key={d.title} href={d.href} className="sheet group block p-5 hover:border-ink">
+              <h3 className="text-lg font-bold">{d.title}</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">{d.body}</p>
+              <span className="mt-3 inline-block font-semibold text-approve group-hover:underline">
+                {d.cta}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section id="how" className="scroll-mt-6 border-t border-rule py-12">
         <h2 className="text-2xl font-extrabold tracking-tight">How a bill gets paid</h2>
         <ol className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {[
             [
-              'Vendor registers',
-              'Once, from their own wallet: where they get paid (chain, token, address) and which agent key may send invoices.',
+              'The vendor registers',
+              'Once, from their own wallet, on “Get paid”: their business name, where they get paid, and which billing agent may send invoices.',
             ],
             [
-              'Agent sends terms',
-              'The vendor’s billing agent signs the invoice as EIP-712 terms and posts them to Wardpay.',
+              'Their agent sends a bill',
+              'The vendor’s billing agent signs the bill and sends it to your company’s payer ID. You approved this vendor once, with a limit.',
             ],
             [
-              'Wardpay checks',
-              'Ten rules run in code against the registry as it is right now. Any refusal wins; no model decides.',
+              'Wardpay checks it',
+              'Ten fixed safety rules run against the public registry. Any one refusal stops the payment; no AI decides.',
             ],
             [
               'You sign, HSP pays',
-              'You approve and sign once in your wallet. HSP’s Gateway moves the stablecoin, and Wardpay confirms it on chain.',
+              'On “Pay bills” you approve and sign once in your wallet. HSP moves the USDC, and Wardpay confirms it on chain.',
             ],
           ].map(([title, body], i) => (
             <li key={title} className="sheet p-5">
@@ -94,6 +134,10 @@ export default async function Home() {
             Fake invoices and swapped payee details cost US businesses about $3 billion in 2025 (FBI IC3).
             When agents pay agents, the attack is one changed field. Each of these has a test and a button in
             the demo.
+          </p>
+          <p className="mt-3 max-w-md leading-relaxed text-ink-soft">
+            The rules are fixed on purpose: if a setting could switch one off, so could anyone who broke into
+            your account. What you choose is which vendors you trust and the most each may bill.
           </p>
           {stats ? (
             <dl className="mt-8 grid max-w-sm grid-cols-2 gap-x-6 gap-y-4">
@@ -118,15 +162,12 @@ export default async function Home() {
         </table>
       </section>
 
-      <footer className="border-t border-rule pt-8 text-sm leading-relaxed text-ink-soft">
-        <p>
-          Built for the HSK Chain Horizon Hackathon, Seoul, on HSK Chain and HSP Agentic Payment.{' '}
-          {cfg.hspMode === 'live'
-            ? 'Payments run on HSP’s test environment with test USDC.'
-            : 'HSP is simulated on this server right now; no funds move.'}{' '}
-          Not audited by a third party.
-        </p>
-      </footer>
+      <p className="border-t border-rule pt-8 text-sm leading-relaxed text-ink-soft">
+        Built for the HSK Chain Horizon Hackathon, Seoul, on HSK Chain and HSP Agentic Payment.{' '}
+        {cfg.hspMode === 'live'
+          ? 'Payments run on HSP’s test environment with test USDC.'
+          : 'HSP is simulated on this server right now; no funds move.'}
+      </p>
     </main>
   );
 }

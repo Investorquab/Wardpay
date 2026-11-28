@@ -1,6 +1,6 @@
 'use client';
 
-import { explorerFor } from '@/lib/chains';
+import { chainName, explorerFor } from '@/lib/chains';
 import { ago, short, usd } from '@/lib/format';
 import type { InvoiceView } from '@/lib/types';
 import { SUCCESS } from '@/lib/types';
@@ -95,7 +95,7 @@ export function InvoiceSheet({ invoice, onChanged }: { invoice: InvoiceView; onC
       <dl className="mt-6 grid gap-2 rounded border border-rule p-3 text-sm sm:grid-cols-[10rem_1fr]">
         <dt className="text-ink-soft">Invoice says pay</dt>
         <dd className={`addr font-semibold ${mismatch ? 'text-refuse' : ''}`}>
-          {invoice.payTo} on chain {invoice.chainId}
+          {invoice.payTo} on {chainName(invoice.chainId)}
         </dd>
         <dt className="text-ink-soft">Registry says pay</dt>
         <dd className="addr font-semibold">{registered ?? 'no matching registered address'}</dd>

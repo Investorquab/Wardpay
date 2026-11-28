@@ -60,7 +60,7 @@ export function AttackPanel({
   }
 
   return (
-    <section className="sheet p-4" aria-labelledby="attack-title">
+    <section id="try" className="sheet scroll-mt-6 p-4" aria-labelledby="attack-title">
       <h2 id="attack-title" className="font-bold">
         Send a test invoice
       </h2>

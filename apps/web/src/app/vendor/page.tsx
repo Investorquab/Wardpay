@@ -5,6 +5,7 @@ import { PAYEE_REGISTRY_ABI } from '@wardpay/core';
 import { useState } from 'react';
 import { getAddress, isAddress } from 'viem';
 import { useChainId, useConnection, useReadContract, useSwitchChain, useWriteContract } from 'wagmi';
+import { Steps } from '@/components/steps';
 import { WalletButton } from '@/components/wallet-button';
 import { api, type PublicConfig } from '@/lib/api';
 import { chainName, explorerFor } from '@/lib/chains';
@@ -71,12 +72,30 @@ export default function VendorPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-20 sm:px-6">
+      <p className="text-sm font-semibold text-ink-soft">Get paid</p>
       <h1 className="text-3xl font-extrabold tracking-tight">Get paid by Wardpay customers</h1>
-      <p className="mt-3 max-w-2xl leading-relaxed text-ink-soft">
-        Register where you get paid, once, from your own wallet. Customers using Wardpay will only ever pay
-        that address. If you change it, the change waits 72 hours in public before it counts, so someone who
-        takes over your billing agent can’t redirect your money.
+      <p className="mt-3 mb-6 max-w-2xl leading-relaxed text-ink-soft">
+        For businesses that send bills. Register where you get paid, once, from your own wallet. Customers
+        using Wardpay will only ever pay that address. A change waits 72 hours in public before it counts, so
+        someone who takes over your billing agent can’t redirect your money.
       </p>
+      <Steps
+        label="How getting paid works"
+        items={[
+          [
+            'Register once',
+            'Your business name, payout address and billing agent, in one transaction below.',
+          ],
+          [
+            'Share your owner address',
+            'Give it to each customer once, like bank details. They approve you with it.',
+          ],
+          [
+            'Send bills',
+            'Your billing agent sends invoices to the customer’s payer ID, with the Wardpay vendor agent (command line or MCP).',
+          ],
+        ]}
+      />
 
       {!address ? (
         <div className="sheet mt-8 flex flex-wrap items-center gap-4 p-5">
@@ -87,12 +106,24 @@ export default function VendorPage() {
         <section className="sheet mt-8 p-5 sm:p-7">
           <h2 className="text-xl font-extrabold">{record[0].name}</h2>
           <p className="addr text-sm text-ink-soft">Owner {address}</p>
+          <p className="mt-3 rounded border border-approve p-3 text-sm">
+            You’re registered. Next: give customers your owner address above, and send bills with the{' '}
+            <a
+              className="font-semibold underline"
+              href="https://github.com/Investorquab/Wardpay#the-vendor-agent"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Wardpay vendor agent
+            </a>
+            .
+          </p>
           <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-[9rem_1fr]">
             <dt className="text-ink-soft">Agent key</dt>
             <dd className="addr">{record[0].agent}</dd>
             {record[1].map((r) => (
               <div key={`${r.chainId}-${r.token}`} className="contents">
-                <dt className="text-ink-soft">Paid on chain {String(r.chainId)}</dt>
+                <dt className="text-ink-soft">Paid on {chainName(Number(r.chainId))}</dt>
                 <dd className="addr font-semibold">{r.payTo}</dd>
               </div>
             ))}
@@ -104,7 +135,7 @@ export default function VendorPage() {
               </p>
               {record[2].map((r) => (
                 <p key={`${r.chainId}-${r.payTo}`} className="addr mt-1">
-                  New: {r.payTo} on chain {String(r.chainId)}
+                  New: {r.payTo} on {chainName(Number(r.chainId))}
                 </p>
               ))}
               <p className="mt-2 text-ink-soft">

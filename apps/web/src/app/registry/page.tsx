@@ -1,20 +1,13 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { PAYEE_REGISTRY_ABI, PAYEE_REGISTRY_BYTECODE, REGISTRY_DELAY_SECONDS } from '@wardpay/core';
+import { PAYEE_REGISTRY_ABI } from '@wardpay/core';
 import { useState } from 'react';
 import { getAddress, isAddress } from 'viem';
-import {
-  useChainId,
-  useConnection,
-  useDeployContract,
-  useReadContract,
-  useSwitchChain,
-  useWaitForTransactionReceipt,
-} from 'wagmi';
-import { WalletButton } from '@/components/wallet-button';
+import { useReadContract } from 'wagmi';
+import { DeployRegistry } from '@/components/deploy-registry';
 import { api, type PublicConfig } from '@/lib/api';
-import { explorerFor } from '@/lib/chains';
+import { chainName, explorerFor } from '@/lib/chains';
 
 export default function RegistryPage() {
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api<PublicConfig>('/api/config') });
@@ -34,10 +27,16 @@ export default function RegistryPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 pb-20 sm:px-6">
-      <h1 className="text-3xl font-extrabold tracking-tight">Payee registry</h1>
+      <p className="text-sm font-semibold text-ink-soft">Look up a vendor</p>
+      <h1 className="text-3xl font-extrabold tracking-tight">Is this where they really get paid?</h1>
       <p className="mt-3 max-w-2xl leading-relaxed text-ink-soft">
-        A public contract on HSK Chain. Any payer, agent or wallet can ask it whether an address is where a
-        vendor really gets paid: <code>isPayable(owner, chainId, token, payTo)</code>.
+        Vendors write their payout addresses into a public registry on HSK Chain, like a phone book anyone can
+        read. Paste a vendor’s owner address to see their registered name, where they get paid, and any change
+        that is still inside its 72-hour wait. Wardpay pays only these addresses.
+      </p>
+      <p className="mt-2 max-w-2xl text-sm text-ink-soft">
+        For developers: any app or agent can ask the contract directly with{' '}
+        <code>isPayable(owner, chainId, token, payTo)</code>.
       </p>
 
       {registry ? (
@@ -52,7 +51,7 @@ export default function RegistryPage() {
             >
               {registry}
             </a>{' '}
-            on chain {chain}.
+            on {chainName(chain)}.
           </p>
           <section className="sheet mt-6 p-5">
             <label className="grid gap-1">
@@ -77,7 +76,7 @@ export default function RegistryPage() {
                   <dd className="addr">{record[0].agent}</dd>
                   {record[1].map((r) => (
                     <div key={`${r.chainId}-${r.token}`} className="contents">
-                      <dt className="text-ink-soft">Paid on chain {String(r.chainId)}</dt>
+                      <dt className="text-ink-soft">Paid on {chainName(Number(r.chainId))}</dt>
                       <dd className="addr font-semibold">{r.payTo}</dd>
                     </div>
                   ))}
@@ -93,82 +92,11 @@ export default function RegistryPage() {
           </section>
         </>
       ) : null}
-      <DeployRegistry existing={Boolean(registry)} />
-    </main>
-  );
-}
-
-/** Deploy the registry from your own wallet: no keys on any server. */
-function DeployRegistry({ existing }: { existing: boolean }) {
-  const { address } = useConnection();
-  const chainId = useChainId();
-  const switchChain = useSwitchChain();
-  const deploy = useDeployContract();
-  const [target, setTarget] = useState<133 | 177>(133);
-  const receipt = useWaitForTransactionReceipt({
-    hash: deploy.data,
-    chainId: target,
-    query: { enabled: Boolean(deploy.data) },
-  });
-
-  return (
-    <section className="sheet mt-8 p-5">
-      <h2 className="text-xl font-extrabold">Deploy the registry</h2>
-      <p className="mt-1 text-sm text-ink-soft">
-        This server has no registry yet. Deploy one from your wallet, then set <code>REGISTRY_ADDRESS</code>{' '}
-        on the server. Address changes will wait {REGISTRY_DELAY_SECONDS / 3600} hours.
-      </p>
-      {!address ? (
-        <div className="mt-4">
-          <WalletButton />
+      {cfg.data && !registry ? (
+        <div className="mt-8">
+          <DeployRegistry />
         </div>
-      ) : (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            Network
-            <select
-              value={target}
-              onChange={(e) => setTarget(Number(e.target.value) as 133 | 177)}
-              className="rounded border border-rule bg-sheet px-2 py-1.5"
-            >
-              <option value={133}>HSK Chain testnet (133)</option>
-              <option value={177}>HSK Chain mainnet (177)</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={deploy.isPending}
-            onClick={async () => {
-              if (chainId !== target) await switchChain.mutateAsync({ chainId: target });
-              deploy.mutate({
-                abi: PAYEE_REGISTRY_ABI,
-                bytecode: PAYEE_REGISTRY_BYTECODE,
-                args: [BigInt(REGISTRY_DELAY_SECONDS)],
-                chainId: target,
-              });
-            }}
-            className="rounded bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50"
-          >
-            {deploy.isPending ? 'Confirm in your wallet…' : 'Deploy PayeeRegistry'}
-          </button>
-        </div>
-      )}
-      {deploy.error ? <p className="mt-3 text-refuse">{deploy.error.message.split('\n')[0]}</p> : null}
-      {receipt.data?.contractAddress ? (
-        <p className="mt-4 font-semibold">
-          Deployed:{' '}
-          <a
-            className="addr underline"
-            href={`${explorerFor(target)}/address/${receipt.data.contractAddress}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {receipt.data.contractAddress}
-          </a>
-        </p>
-      ) : deploy.data ? (
-        <p className="mt-4">Waiting for the block…</p>
       ) : null}
-    </section>
+    </main>
   );
 }

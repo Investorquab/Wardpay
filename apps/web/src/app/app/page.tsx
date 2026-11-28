@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AttackPanel } from '@/components/attack-panel';
 import { CompanyBar } from '@/components/company-bar';
 import { InvoiceSheet, VerdictStamp } from '@/components/invoice-sheet';
+import { Steps } from '@/components/steps';
 import { api, type PublicConfig } from '@/lib/api';
 import { ago, usd } from '@/lib/format';
 import { useCompany, useMe } from '@/lib/session';
@@ -48,9 +49,10 @@ export default function InboxPage() {
     <main className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4">
         <div>
+          <p className="text-sm font-semibold text-ink-soft">Pay bills</p>
           <h1 className="text-3xl font-extrabold tracking-tight">{company?.name ?? 'Invoices'}</h1>
           <p className="text-ink-soft">
-            Bills sent by your vendors’ agents, checked against the payee registry.
+            Bills your vendors’ agents sent to this company. Each one is checked before it can be paid.
           </p>
         </div>
         <a
@@ -60,6 +62,32 @@ export default function InboxPage() {
           Download ledger (CSV)
         </a>
       </div>
+
+      {company?.open ? (
+        <Steps
+          label="How to try the demo"
+          items={[
+            ['Send a test bill', 'Press any button under “Send a test invoice”. No wallet needed.'],
+            [
+              'Read the stamp',
+              'Fake bills come back Refused with the rule they broke. The genuine one is Approved.',
+            ],
+            ['Pay the real one', 'Connect a wallet and press Approve and pay on an approved bill.'],
+          ]}
+        />
+      ) : (
+        <Steps
+          label="How paying works"
+          items={[
+            [
+              'Approve your vendors',
+              'Under Vendors and team: their owner address and the most they may bill.',
+            ],
+            ['Share your payer ID', 'Vendors’ agents send bills to it. Each is checked on arrival.'],
+            ['Pay approved bills', 'Open one, press Approve and pay, and sign once in your wallet.'],
+          ]}
+        />
+      )}
 
       <CompanyBar me={me.data} current={company} onChoose={choose} active="invoices" />
 
@@ -71,7 +99,7 @@ export default function InboxPage() {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <div className="space-y-6">
+        <div className={`flex flex-col gap-6 ${company?.open ? '[&>#try]:order-first' : ''}`}>
           <section className="sheet" aria-label="Invoice list">
             <div className="flex gap-1 border-b border-rule p-2 text-sm" role="tablist">
               {(['all', 'ready', 'refused', 'paid'] as Filter[]).map((f) => (

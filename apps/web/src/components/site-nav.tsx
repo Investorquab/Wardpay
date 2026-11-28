@@ -1,23 +1,40 @@
+'use client';
+
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { WalletButton } from './wallet-button';
 
+/** Named by who you are: a business paying bills, or a vendor getting paid. */
+const LINKS: Array<{ href: string; label: string; match: (p: string) => boolean }> = [
+  { href: '/app', label: 'Pay bills', match: (p) => p.startsWith('/app') },
+  { href: '/vendor', label: 'Get paid', match: (p) => p.startsWith('/vendor') },
+  { href: '/registry', label: 'Look up a vendor', match: (p) => p.startsWith('/registry') },
+];
+
 export function SiteNav() {
+  const path = usePathname() ?? '/';
   return (
     <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
       <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
         <WardMark />
         Wardpay
       </Link>
-      <nav className="flex flex-wrap items-center gap-4 text-sm font-medium">
-        <Link href="/app" className="hover:underline">
-          Invoices
-        </Link>
-        <Link href="/vendor" className="hover:underline">
-          For vendors
-        </Link>
-        <Link href="/registry" className="hover:underline">
-          Registry
-        </Link>
+      <nav aria-label="Main" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
+        {LINKS.map((l) => {
+          const active = l.match(path);
+          return (
+            <Link
+              key={l.href}
+              href={l.href}
+              aria-current={active ? 'page' : undefined}
+              className={
+                active ? 'font-bold underline decoration-2 underline-offset-[6px]' : 'hover:underline'
+              }
+            >
+              {l.label}
+            </Link>
+          );
+        })}
         <WalletButton />
       </nav>
     </header>

@@ -132,7 +132,7 @@ export function CompanyBar({
 
       {current?.open ? (
         <p className="mt-3 text-sm text-ink-soft">
-          This is an open demo company: anyone can see and pay its invoices.{' '}
+          This is the open demo company: anyone can see and pay its invoices, so it’s safe to experiment.{' '}
           {signedIn
             ? 'Create your own company to keep invoices private.'
             : 'Sign in to create a private company of your own.'}
