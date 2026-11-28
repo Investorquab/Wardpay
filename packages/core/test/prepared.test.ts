@@ -70,6 +70,21 @@ describe('checkPreparedPayment (R9)', () => {
     if (r.ok) expect(r.signable.domain.chainId).toBe(133);
   });
 
+  it('accepts a validity window of a few hours, as HSP’s gateway may set', () => {
+    expect(
+      checkPreparedPayment(prepared({ message: { validBefore: String(NOW + 7200) } }), approved, NOW).ok,
+    ).toBe(true);
+  });
+
+  it('refuses a validBefore written in milliseconds (it would last for decades)', () => {
+    const r = checkPreparedPayment(
+      prepared({ message: { validBefore: String((NOW + 300) * 1000) } }),
+      approved,
+      NOW,
+    );
+    expect(r.ok).toBe(false);
+  });
+
   it('still refuses another chain written as hex', () => {
     const r = checkPreparedPayment(prepared({ domain: { chainId: '0xaa36a7' } }), approved, NOW);
     expect(r.ok).toBe(false);
@@ -91,7 +106,11 @@ describe('checkPreparedPayment (R9)', () => {
     ['total under the invoice', prepared({ total: '119999999' }), 'less than'],
     ['value differs from total', prepared({ message: { value: '1' } }), 'differs'],
     ['expired authorization', prepared({ message: { validBefore: String(NOW) } }), 'expired'],
-    ['authorization valid too long', prepared({ message: { validBefore: String(NOW + 7200) } }), 'too long'],
+    [
+      'authorization valid too long',
+      prepared({ message: { validBefore: String(NOW + 90_000) } }),
+      'too long',
+    ],
     ['bad nonce', prepared({ message: { nonce: '0x01' } }), 'nonce'],
     ['a different primary type', prepared({ primaryType: 'Permit' }), 'not a transfer'],
     ['extra domain field', prepared({ domain: { salt: `0x${'00'.repeat(32)}` } }), 'unexpected'],

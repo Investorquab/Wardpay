@@ -33,8 +33,11 @@ export const EIP3009_TYPES = {
   ],
 } as const;
 
-/** validBefore must not be further away than this. */
-export const MAX_AUTH_VALIDITY_SECONDS = 3600;
+/**
+ * validBefore must not be further away than this. HSP's gateway sets the window; a day is the most we
+ * accept. The authorization is single-use, for the exact amount, to the registered payee only.
+ */
+export const MAX_AUTH_VALIDITY_SECONDS = 86_400;
 
 export interface SignableTransfer {
   domain: { name: string; version: string; chainId: number; verifyingContract: Address };
@@ -124,7 +127,9 @@ export function checkPreparedPayment(
   if (validBefore === undefined || validBefore <= now)
     return fail('The authorization would already be expired.');
   if (validBefore > now + BigInt(MAX_AUTH_VALIDITY_SECONDS))
-    return fail('The authorization would stay valid for too long.');
+    return fail(
+      `The authorization would stay valid for too long (${validBefore - now} s; at most ${MAX_AUTH_VALIDITY_SECONDS} s).`,
+    );
   const nonce = message.nonce;
   if (typeof nonce !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(nonce))
     return fail('The authorization nonce is not 32 bytes.');
