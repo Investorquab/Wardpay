@@ -6,7 +6,7 @@
 ![Network: testnet](https://img.shields.io/badge/network-HSK_testnet_%2B_Sepolia-a56a12)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Live demo:** [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) · **[11/11 live HSP payments](#live-proof)** · **For judges:** [the 1-minute path and the claims table](#for-judges) · [한국어](#한국어-요약) · [中文](#中文摘要)
+**Live demo:** [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) · **[11/11 live HSP payments](#live-proof)** · **For judges:** [the 1-minute path and the claims table](#for-judges) · [한국어](#한국어-요약)
 
 **The payment agent that pays the vendor, not the impostor.** Vendors' billing agents send Wardpay signed payment terms, and it pays them through HashKey's HSP, but only to the payout address the vendor registered on HSK Chain. Changing that address takes 72 hours, in public.
 
@@ -44,7 +44,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 - [Repository layout](#repository-layout)
 - [Limitations](#limitations)
 - [Credits and licence](#credits-and-licence)
-- [한국어 요약](#한국어-요약) · [中文摘要](#中文摘要)
+- [한국어 요약](#한국어-요약)
 
 ## Live proof
 
@@ -382,14 +382,3 @@ docs/screenshots/     images used here
 - 돈이 어디로 갈지는 어떤 AI 모델도 정하지 않습니다. 규칙 하나라도 거절하면 결제되지 않습니다.
 - 데모: [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) (지갑 없이 1분). HSP Agentic Payment를 통한 실결제(이더리움 Sepolia의 테스트 USDC)는 온체인에서 확인했습니다.
 - 테스트넷 전용이며, 제3자 보안 감사는 받지 않았습니다.
-
-## 中文摘要
-
-**Wardpay 是一个只向供应商登记地址付款的支付代理。**
-
-- 供应商用自己的钱包，在 HSK Chain 的公开登记合约中登记一次收款地址。任何修改都要公开等待 72 小时。
-- 供应商的计费代理签名的账单到达后，Wardpay 用 10 条固定规则（R1–R10）检查，并且只通过 HSP 向登记的地址付款。
-- 即使计费代理的密钥被盗，“请付到新账户”的账单也会被拒绝（R1）。签名前还会逐项核对 HSP 准备的支付数据（R9）。
-- 付款去向不由任何 AI 模型决定。任何一条规则拒绝，就不会付款。
-- 演示：[185-7-81-139.sslip.io](https://185-7-81-139.sslip.io)（无需钱包，一分钟）。通过 HSP Agentic Payment 的真实付款（以太坊 Sepolia 测试 USDC）已在链上确认。
-- 仅限测试网，尚未经过第三方安全审计。
