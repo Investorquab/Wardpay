@@ -405,6 +405,12 @@ export class Wardpay {
       );
     }
 
+    const tokenMeta = this.deps.cfg.payTokenMeta;
+    if (!tokenMeta)
+      throw new UserError(
+        'This server pays with a token whose decimals and signing domain are not pinned (PAY_TOKEN_DECIMALS, PAY_TOKEN_NAME, PAY_TOKEN_VERSION).',
+        503,
+      );
     const paymentRequestId = `wardpay-${randomUUID()}`;
     const started = await hspStart(this.deps.hsp, {
       merchantName: this.deps.cfg.merchantName,
@@ -419,6 +425,7 @@ export class Wardpay {
       payer,
       memo: r.memo,
       maxFeeCents: this.deps.cfg.maxFeeCents,
+      token: tokenMeta,
     });
     const id = randomUUID();
     this.db

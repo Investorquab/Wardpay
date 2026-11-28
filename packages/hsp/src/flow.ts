@@ -29,6 +29,11 @@ export interface PaymentPlan {
   memo: string;
   /** The most the payer accepts above the invoice amount (network fee), in cents. */
   maxFeeCents: bigint;
+  /**
+   * Token facts Wardpay pinned itself (decimals and signing domain). HSP's description must match
+   * them: a gateway that lies about decimals would otherwise inflate what the payer signs.
+   */
+  token: { decimals: number; name: string; version: string };
 }
 
 export interface PreparedFromHsp {
@@ -138,6 +143,15 @@ export async function startPayment(
 ): Promise<StartedPayment> {
   const config = (await hsp.callTool('get_chain_config', {})) as unknown as ChainConfig;
   const { token, network } = findToken(config, plan.chainId, plan.tokenAddress);
+  if (
+    token.decimals !== plan.token.decimals ||
+    token.name !== plan.token.name ||
+    token.version !== plan.token.version
+  ) {
+    throw new PaymentMismatchError(
+      `HSP describes ${token.symbol} as ${token.decimals} decimals, "${token.name}" v${token.version}; Wardpay expects ${plan.token.decimals}, "${plan.token.name}" v${plan.token.version}.`,
+    );
+  }
 
   const created = await hsp.callTool('create_order', {
     merchant_name: plan.merchantName,
@@ -171,19 +185,20 @@ export async function startPayment(
   if (!sameAddr(prep.payer, plan.payer))
     throw new PaymentMismatchError('HSP prepared the payment from a different payer.');
 
-  const amountRaw = centsToTokenRaw(plan.amountCents, token.decimals);
+  // Amounts and the signing domain come from Wardpay's pinned token facts, never from HSP.
+  const amountRaw = centsToTokenRaw(plan.amountCents, plan.token.decimals);
   const approved: ApprovedPayment = {
     chainId: plan.chainId,
     token: {
-      address: getAddress(token.address),
-      name: token.name,
-      version: token.version,
-      decimals: token.decimals,
+      address: getAddress(plan.tokenAddress),
+      name: plan.token.name,
+      version: plan.token.version,
+      decimals: plan.token.decimals,
     },
     payer: plan.payer,
     payTo: plan.payTo,
     amountRaw,
-    maxFeeRaw: centsToTokenRaw(plan.maxFeeCents, token.decimals),
+    maxFeeRaw: centsToTokenRaw(plan.maxFeeCents, plan.token.decimals),
   };
   const checked = checkPreparedPayment(
     { eip712: prep.eip712, token_total_raw: prep.token_total_raw },

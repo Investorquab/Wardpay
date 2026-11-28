@@ -1,3 +1,4 @@
+import { knownToken, type TokenMeta } from '@wardpay/core';
 import { type Address, getAddress, isAddress } from 'viem';
 
 /**
@@ -13,6 +14,8 @@ export interface WardpayConfig {
   /** Chain and token Wardpay pays with through HSP. */
   payChainId: number;
   payToken: Address;
+  /** Decimals and signing domain of the pay token, pinned here and never taken from HSP. Null: unknown token. */
+  payTokenMeta: TokenMeta | null;
   payRpcUrl: string;
   payExplorerUrl: string;
   hspMode: 'live' | 'mock';
@@ -56,6 +59,15 @@ export function config(): WardpayConfig {
   if (cached) return cached;
   const hspMode = env('HSP_MODE', 'mock');
   if (hspMode !== 'live' && hspMode !== 'mock') throw new Error('HSP_MODE must be live or mock');
+  const payChainId = Number(env('PAY_CHAIN_ID', '11155111'));
+  const payToken = address('PAY_TOKEN') ?? getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238');
+  const pinned = env('PAY_TOKEN_DECIMALS')
+    ? {
+        decimals: Number(env('PAY_TOKEN_DECIMALS')),
+        name: env('PAY_TOKEN_NAME'),
+        version: env('PAY_TOKEN_VERSION'),
+      }
+    : knownToken(payChainId, payToken);
   cached = {
     registryChainId: Number(env('REGISTRY_CHAIN_ID', '133')),
     registryAddress: address('REGISTRY_ADDRESS'),
@@ -63,8 +75,9 @@ export function config(): WardpayConfig {
     explorerUrl: env('EXPLORER_URL', 'https://testnet-explorer.hsk.xyz'),
     // Payments default to Circle's test USDC on Ethereum Sepolia, the USDC the hackathon hands out
     // and one HSP supports. The registry stays on HSK Chain.
-    payChainId: Number(env('PAY_CHAIN_ID', '11155111')),
-    payToken: address('PAY_TOKEN') ?? getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'),
+    payChainId,
+    payToken,
+    payTokenMeta: pinned,
     payRpcUrl: env('PAY_RPC_URL', 'https://ethereum-sepolia-rpc.publicnode.com'),
     payExplorerUrl: env('PAY_EXPLORER_URL', 'https://sepolia.etherscan.io'),
     hspMode,

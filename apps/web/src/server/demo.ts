@@ -151,6 +151,7 @@ export async function runAttack(
           payer: keys.attacker.address,
           memo: '',
           maxFeeCents: cfg.maxFeeCents,
+          token: cfg.payTokenMeta ?? { decimals: 6, name: 'USD Coin', version: '2' },
         });
       } catch (error) {
         if (error instanceof Error && error.name === 'PaymentMismatchError') {

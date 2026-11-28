@@ -33,6 +33,7 @@ const cfg: WardpayConfig = {
   explorerUrl: '',
   payChainId: 133,
   payToken: USDC,
+  payTokenMeta: { decimals: 6, name: 'USD Coin', version: '2' },
   payRpcUrl: '',
   payExplorerUrl: '',
   hspMode: 'mock',

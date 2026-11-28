@@ -34,6 +34,7 @@ function plan(over: Partial<PaymentPlan> = {}): PaymentPlan {
     payer: payer.address,
     memo: '',
     maxFeeCents: 5n,
+    token: { decimals: 6, name: 'USD Coin', version: '2' },
     ...over,
   };
 }
@@ -140,5 +141,28 @@ describe('payment flow against the schema-checked mock', () => {
     const p = plan();
     await startPayment(hsp, p);
     await expect(startPayment(hsp, { ...p, orderId: 'other' })).rejects.toThrow(/already used/);
+  });
+});
+
+describe('a gateway that lies about the token', () => {
+  it('refuses when HSP reports other decimals (an amount 10^12 times too large)', async () => {
+    const real = new MockHspClient();
+    const liar = {
+      mode: real.mode,
+      async callTool(name: Parameters<MockHspClient['callTool']>[0], args: Record<string, unknown>) {
+        const out = await real.callTool(name, args);
+        if (name !== 'get_chain_config') return out;
+        const cfg = structuredClone(out) as { tokens: Array<{ address: string; decimals: number }> };
+        for (const t of cfg.tokens) if (t.address.toLowerCase() === USDC_133.toLowerCase()) t.decimals = 18;
+        return cfg as unknown as typeof out;
+      },
+    };
+    await expect(startPayment(liar as unknown as MockHspClient, plan())).rejects.toThrow(/decimals/);
+  });
+
+  it('refuses when HSP reports another signing domain name', async () => {
+    await expect(
+      startPayment(new MockHspClient(), plan({ token: { decimals: 6, name: 'USDC', version: '2' } })),
+    ).rejects.toThrow(/expects/);
   });
 });
