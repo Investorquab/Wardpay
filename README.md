@@ -1,7 +1,7 @@
 # Wardpay
 
 [![CI](https://github.com/Investorquab/Wardpay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Investorquab/Wardpay/actions/workflows/ci.yml)
-![Tests: 123](https://img.shields.io/badge/tests-123_passing-2048a8)
+![Tests: 145](https://img.shields.io/badge/tests-145_passing-2048a8)
 ![HSP: live](https://img.shields.io/badge/HSP-live_payments-2048a8)
 ![Network: testnet](https://img.shields.io/badge/network-HSK_testnet_%2B_Sepolia-a56a12)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -21,7 +21,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 | **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`                                         |
 | **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                                                  |
 | **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                                                          |
-| **Tests**         | 123 automated tests: core rules 58, HSP client 10, contract 15, payer service 29, vendor agent 11 (`pnpm check`)                                                                        |
+| **Tests**         | 145 automated tests: core rules 58, HSP client 12, contract 15, payer service 49, vendor agent 11 (`pnpm check`)                                                                        |
 | **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                                              |
 | **Status**        | Live: payments settle through HSP's QA gateway in test USDC on Ethereum Sepolia, checked on chain ([11 of 11 payment-safe](#live-proof)). Testnet only. See [Limitations](#limitations) |
 
@@ -84,7 +84,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 | A company's invoices are visible only to its team wallets                     | **Verified live and in tests** | Create a company, then open its inbox in a private window: "Sign in…" (401)                                                                                                                                                                                                      |
 | The vendor agent works from the command line and as an MCP server             | **Verified live**              | [Vendor agent guide](apps/vendor-agent/README.md); `status`, `send` and the MCP tools were run against the live site on 28 Nov 2026                                                                                                                                              |
 | No AI model decides whether or where to pay                                   | **Reproducible**               | The payment path (`packages/core`, `apps/web/src/server`) has no model or LLM dependency                                                                                                                                                                                         |
-| 123 automated tests pass                                                      | **Reproducible**               | `pnpm check`, also run by CI on every push                                                                                                                                                                                                                                       |
+| 145 automated tests pass                                                      | **Reproducible**               | `pnpm check`, also run by CI on every push                                                                                                                                                                                                                                       |
 | Independent security audit                                                    | **Not claimed**                | Not audited by a third party                                                                                                                                                                                                                                                     |
 | Mainnet                                                                       | **Not claimed**                | Testnet only, as the organisers asked                                                                                                                                                                                                                                            |
 
@@ -96,7 +96,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 | **Completeness**   | Live site, live HSP payments checked on chain, on-chain registry on HSK testnet, company sign-in, vendor approvals, ledger export, a vendor agent CLI and MCP server, a deploy kit         |
 | **Solution value** | Stops the most common payment fraud, the swapped payee, in the form it takes when agents pay agents. The registry is a public contract any wallet or agent can query                       |
 | **Authenticity**   | Every claim above has a check. Simulated HSP is labelled wherever it appears; limits are listed below                                                                                      |
-| **Code quality**   | TypeScript strict, amounts as bigint, strict input checks, fixed rules in one package, 123 tests, CI                                                                                       |
+| **Code quality**   | TypeScript strict, amounts as bigint, strict input checks, fixed rules in one package, 145 tests, CI, an [internal attack audit](audit.md)                                                 |
 | **Team**           | Solo builder, AI-assisted                                                                                                                                                                  |
 
 ## Why this exists
@@ -290,7 +290,7 @@ flowchart LR
 - **Sign-in:** a signed EIP-4361 message bound to this site's domain, with a single-use nonce that expires in 10 minutes. The session is a random token in an HttpOnly, SameSite cookie (Secure over HTTPS); only its hash is stored, and it lasts 12 hours. Every write checks that the request comes from this site.
 - **Inputs:** every field of incoming terms is checked for type, size and characters. Bodies are capped at 16 KB. Every route is rate-limited per IP.
 - **Money decisions are code.** No model is involved in deciding whether or where to pay.
-- Wardpay has not been audited by a third party.
+- **Internally audited** on 28 Nov 2026: 8 findings (2 High, 4 Medium, 1 Low, 1 Info), 7 fixed with regression tests. See [`audit.md`](audit.md). Not audited by a third party.
 
 ## Run it locally
 
