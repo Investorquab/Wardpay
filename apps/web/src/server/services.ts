@@ -490,8 +490,26 @@ export class Wardpay {
     try {
       await hspFinish(this.deps.hsp, started, signature as Hex);
     } catch (error) {
-      this.db.prepare(`UPDATE payments SET status = 'awaiting-signature' WHERE id = ?`).run(p.id);
-      throw error;
+      const name = error instanceof Error ? error.name : '';
+      const tool = (error as { tool?: unknown }).tool;
+      // Safe to retry only when HSP certainly has nothing: our own checks failed before any call, or
+      // HSP explicitly refused at finalize. A lost reply (timeout, network) or a submit error may mean
+      // HSP already has the signed payment: then it's "unknown", blocks any new payment for this
+      // invoice, and only HSP's own status (refreshPayment) settles it.
+      const nothingSubmitted =
+        name === 'PaymentMismatchError' || (name === 'HspToolError' && tool === 'finalize_payment');
+      if (nothingSubmitted) {
+        this.db.prepare(`UPDATE payments SET status = 'awaiting-signature' WHERE id = ?`).run(p.id);
+        throw error;
+      }
+      this.db
+        .prepare(`UPDATE payments SET status = 'payment-unknown', submitted_at = ? WHERE id = ?`)
+        .run(this.now(), p.id);
+      this.db.prepare(`UPDATE invoices SET status = 'paying' WHERE id = ?`).run(p.invoice);
+      throw new UserError(
+        'HSP didn’t confirm the payment. It may still go through: Wardpay is checking with HSP. Don’t pay this invoice again.',
+        502,
+      );
     }
     this.db
       .prepare(`UPDATE payments SET status = 'payment-submitted', submitted_at = ? WHERE id = ?`)

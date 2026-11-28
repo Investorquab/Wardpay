@@ -446,3 +446,69 @@ describe('security: rate limits', () => {
     expect(() => rateLimit(req('10.0.0.99'), 'xff-test', 3)).toThrow(/Too many/);
   });
 });
+
+describe('security: an HSP timeout after submitting', () => {
+  it('blocks a second payment until HSP says what happened, then settles once', async () => {
+    const { HspUnavailableError } = await import('@wardpay/hsp');
+    const real = hsp;
+    // HSP receives the payment, then the reply is lost.
+    const flaky = {
+      mode: real.mode,
+      async callTool(name: Parameters<MockHspClient['callTool']>[0], args: Record<string, unknown>) {
+        const out = await real.callTool(name, args);
+        if (name === 'submit_payment') throw new HspUnavailableError('timed out');
+        return out;
+      },
+    };
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    wp = new Wardpay({
+      db,
+      cfg,
+      chain,
+      hsp: flaky as unknown as MockHspClient,
+      domain: DOMAIN,
+      now: () => nowMs,
+    });
+    wp.payers.approveVendor('acme-studio', owner.address, 'Studio Hosting', 500_00n);
+    const inv = await wp.intake(await body(terms()));
+    const a = await wp.startPayment(inv.id, payer.address);
+    await expect(wp.finishPayment(a.paymentId, await signStart(a))).rejects.toThrow();
+    // The payer tries again: refused, because the first may have gone through.
+    await expect(wp.startPayment(inv.id, payer.address)).rejects.toThrow(/in progress|checking/i);
+    expect(real.submittedCount()).toBe(1);
+    // HSP's status then settles it.
+    nowMs += 50;
+    const p = await wp.refreshPayment(a.paymentId);
+    expect(p.status).toBe('payment-safe');
+    expect(wp.invoice(inv.id).status).toBe('paid');
+  });
+
+  it('still lets the payer retry when HSP refused at finalize (nothing was submitted)', async () => {
+    const { HspToolError } = await import('@wardpay/hsp');
+    const real = hsp;
+    const refusing = {
+      mode: real.mode,
+      async callTool(name: Parameters<MockHspClient['callTool']>[0], args: Record<string, unknown>) {
+        if (name === 'finalize_payment')
+          throw new HspToolError('finalize_payment', 'quote validation failed');
+        return real.callTool(name, args);
+      },
+    };
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    wp = new Wardpay({
+      db,
+      cfg,
+      chain,
+      hsp: refusing as unknown as MockHspClient,
+      domain: DOMAIN,
+      now: () => nowMs,
+    });
+    wp.payers.approveVendor('acme-studio', owner.address, 'Studio Hosting', 500_00n);
+    const inv = await wp.intake(await body(terms()));
+    const a = await wp.startPayment(inv.id, payer.address);
+    await expect(wp.finishPayment(a.paymentId, await signStart(a))).rejects.toThrow(/quote/);
+    await expect(wp.startPayment(inv.id, payer.address)).resolves.toBeTruthy();
+  });
+});
