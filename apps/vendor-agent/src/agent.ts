@@ -174,3 +174,82 @@ export class VendorAgent {
     return json.invoice;
   }
 }
+
+export interface SetupCheck {
+  ok: boolean;
+  label: string;
+  fix?: string;
+}
+
+/**
+ * Check the whole setup the way the customer's Wardpay will: the server answers, you're registered,
+ * your agent key is the registered one, and you have a payout for the customer's chain and token.
+ */
+export async function checkSetup(
+  env: AgentEnv,
+  fetchImpl: typeof fetch = fetch,
+  clientFor: (cfg: PayerConfig) => PublicClient = (cfg) =>
+    createPublicClient({ transport: http(cfg.rpcUrl ?? 'https://testnet.hsk.xyz') }) as PublicClient,
+): Promise<SetupCheck[]> {
+  const checks: SetupCheck[] = [];
+  const agentAddress = privateKeyToAccount(env.agentKey).address;
+  let cfg: PayerConfig;
+  try {
+    const res = await fetchImpl(`${env.wardpayUrl}/api/config`);
+    if (!res.ok) throw new Error(String(res.status));
+    cfg = (await res.json()) as PayerConfig;
+    checks.push({ ok: true, label: `Wardpay at ${env.wardpayUrl} answers` });
+  } catch {
+    checks.push({
+      ok: false,
+      label: `Wardpay at ${env.wardpayUrl} does not answer`,
+      fix: 'Check WARDPAY_URL: it is the address of your customer’s Wardpay, for example https://pay.example.com.',
+    });
+    return checks;
+  }
+  if (!cfg.registryAddress) {
+    checks.push({ ok: false, label: 'That Wardpay has no payee registry yet', fix: 'Ask your customer.' });
+    return checks;
+  }
+  const client = clientFor(cfg);
+  const vendor = await readVendor(client, cfg.registryAddress, env.owner).catch(() => null);
+  if (!vendor) {
+    checks.push({
+      ok: false,
+      label: `${env.owner} is not registered in the payee registry`,
+      fix: `Open ${env.wardpayUrl}/vendor with your owner wallet and register, with ${agentAddress} as the billing agent.`,
+    });
+    return checks;
+  }
+  checks.push({ ok: true, label: `Registered as “${vendor.name}”` });
+  const agentOk = vendor.agent.toLowerCase() === agentAddress.toLowerCase();
+  checks.push(
+    agentOk
+      ? { ok: true, label: `This agent (${agentAddress}) is your registered billing agent` }
+      : {
+          ok: false,
+          label: `This agent (${agentAddress}) is not your registered billing agent (${vendor.agent})`,
+          fix: `On ${env.wardpayUrl}/vendor, use “Replace agent” to set ${agentAddress}, or use the matching key.`,
+        },
+  );
+  const route = vendor.routes.find(
+    (r) => r.chainId === cfg.payChainId && r.token.toLowerCase() === cfg.payToken.toLowerCase(),
+  );
+  checks.push(
+    route
+      ? { ok: true, label: `You get paid at ${route.payTo} on chain ${cfg.payChainId}` }
+      : {
+          ok: false,
+          label: `You have no payout address for this customer’s chain (${cfg.payChainId}) and token`,
+          fix: `On ${env.wardpayUrl}/vendor, propose a payout for chain ${cfg.payChainId}. It counts after 72 hours.`,
+        },
+  );
+  const customer = env.customer ?? cfg.payerId;
+  checks.push({
+    ok: true,
+    label: env.customer
+      ? `Bills go to customer “${customer}” (WARDPAY_CUSTOMER)`
+      : `Bills go to “${customer}”, this server’s own company. Set WARDPAY_CUSTOMER or use --to for another.`,
+  });
+  return checks;
+}

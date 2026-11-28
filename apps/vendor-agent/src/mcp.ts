@@ -2,13 +2,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { readEnv, VendorAgent } from './agent.js';
+import { checkSetup, readEnv, VendorAgent } from './agent.js';
+import { loadEnvFile } from './setup.js';
 
 /**
  * The vendor's billing agent as an MCP server (stdio), so an AI agent such as Claude can send
  * invoices to Wardpay customers. It can only ever ask to be paid at the registered address.
  */
-const agent = new VendorAgent(readEnv());
+loadEnvFile(process.env.WARDPAY_VENDOR_ENV ?? '.env');
+const env = readEnv();
+const agent = new VendorAgent(env);
 const server = new McpServer({ name: 'wardpay-vendor', version: '0.1.0' });
 
 server.registerTool(
@@ -58,6 +61,22 @@ server.registerTool(
     inputSchema: { id: z.string().uuid().describe('The Wardpay invoice id returned by send_invoice') },
   },
   async ({ id }) => ({ content: [{ type: 'text', text: JSON.stringify(await agent.check(id), null, 2) }] }),
+);
+
+server.registerTool(
+  'check_setup',
+  {
+    description:
+      'Check that this billing agent is ready: the customer’s Wardpay answers, the vendor is registered, this agent key is the registered one, and there is a payout for the customer’s chain.',
+    inputSchema: {},
+  },
+  async () => {
+    const checks = await checkSetup(env);
+    const text = checks
+      .map((c) => `${c.ok ? 'OK' : 'NOT OK'}: ${c.label}${c.fix ? ` (fix: ${c.fix})` : ''}`)
+      .join('\n');
+    return { content: [{ type: 'text', text }], isError: !checks.every((c) => c.ok) };
+  },
 );
 
 await server.connect(new StdioServerTransport());

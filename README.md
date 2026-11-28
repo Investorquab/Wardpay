@@ -11,7 +11,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 | **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`            |
 | **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                     |
 | **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                             |
-| **Tests**         | 97 automated tests: core rules 54, HSP client 10, contract 15, payer service 13, vendor agent 5 (`pnpm check`)                                             |
+| **Tests**         | 120 automated tests: core rules 56, HSP client 10, contract 15, payer service 28, vendor agent 11 (`pnpm check`)                                           |
 | **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                 |
 | **Status**        | Works end to end with HSP simulated (clearly labelled). Live HSP calls wait for the HSP team to allowlist the server's IP. See [Limitations](#limitations) |
 
@@ -19,6 +19,7 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 
 - [Why this exists](#why-this-exists)
 - [What it does](#what-it-does)
+- [Try it yourself](#try-it-yourself)
 - [How it works](#how-it-works)
 - [The refusal rules](#the-refusal-rules)
 - [The vendor agent](#the-vendor-agent)
@@ -58,6 +59,23 @@ When agents pay agents, the invoice is a machine-readable object and the attack 
 - **The demo** (`/app`, "Send a test invoice") sends forged invoices through the same intake real agents use. No sign-up needed. Signed in, you can send them into your own company too: everything is refused (R10) until you approve the demo vendor.
 
 ![The test-invoice panel](docs/screenshots/attacks.jpg)
+
+## Try it yourself
+
+The public demo runs at **https://185-7-81-139.sslip.io** (HSK testnet registry, test USDC on Ethereum Sepolia).
+
+**In one minute, no wallet:** open **Pay bills**. You're in Acme Studio, an open demo company. Press **"A genuine invoice"**: it comes back Approved. Press any other button: each comes back Refused with the rule it broke (swapped address R1, wrong chain R2, replay R5, over the limit R6, expired R7, impersonator R8, tampered gateway R9).
+
+**As a paying company, five minutes, any browser wallet:**
+
+1. On **Pay bills**, connect your wallet and press **Sign in with this wallet** (a free signature, no transaction).
+2. Press **Create a company**. You get a payer ID.
+3. Press **"A genuine invoice"**. It's refused (R10): you haven't approved that vendor yet.
+4. Open **Vendors and team**, press **Fill in the demo vendor**, set a limit, and **Approve vendor**.
+5. Back on **Invoices**, send a genuine invoice again: Approved. Press **Approve and pay**, check what you're signing, and sign. To pay for real you need test USDC on Ethereum Sepolia ([Circle faucet](https://faucet.circle.com/)).
+6. Open the site in a private window: your company's invoices aren't visible there.
+
+**As a vendor with the vendor agent, ten minutes:** follow the five setup steps in [The vendor agent](#the-vendor-agent) against the demo URL. Register on **Get paid** (your owner wallet needs a little test HSK from [faucet.hsk.xyz](https://faucet.hsk.xyz)), then send bills to your own company's payer ID and pay them from **Pay bills**.
 
 ## How it works
 
@@ -111,27 +129,44 @@ Every check runs on every invoice, so the payer sees every reason. One failed ch
 
 ## The vendor agent
 
-`apps/vendor-agent` is the vendor side: a billing agent that signs terms with its agent key and reads its own payout address from the registry. It can't choose where money goes.
+Wardpay has two agents, one on each side of a bill:
 
-Build it:
+|         | **Payer side: the Wardpay server** (`apps/web`)                | **Vendor side: the vendor agent** (`apps/vendor-agent`)                          |
+| ------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Runs on | The paying company's server                                    | The vendor's own computer or server                                              |
+| Job     | Receive bills, run the 10 rules, pay approved ones through HSP | Sign bills with the vendor's agent key and send them to the customer's Wardpay   |
+| Holds   | No keys that can move anyone's funds                           | The vendor's billing-agent key, which can sign bills but never change the payout |
+| Used by | People on "Pay bills", in the browser                          | A command line, or an AI assistant through MCP                                   |
+
+The vendor agent reads its payout address from the registry, so it can't ask to be paid anywhere else. A stolen agent key can only send bills that still pay the vendor.
+
+**Set up in five steps** (full guide: [`apps/vendor-agent/README.md`](apps/vendor-agent/README.md)):
+
+1. Build it: `pnpm install`, then `pnpm -F @wardpay/vendor-agent build`.
+2. In a new folder, `node <repo>/apps/vendor-agent/dist/cli.js init --url <customer's Wardpay> --owner <your owner wallet> --to <their payer ID>`. This writes a private `.env` with a new agent key and prints the agent's address. The key is never shown.
+3. On the customer's **Get paid** page, register with your owner wallet, using that address as the billing agent.
+4. Give the customer your owner address; they approve you under **Pay bills → Vendors and team**.
+5. `… cli.js status` checks every step and says what to fix.
+
+**Send a bill:**
 
 ```bash
-pnpm -F @wardpay/vendor-agent build
+node apps/vendor-agent/dist/cli.js send --invoice NSD-001 --amount 42.50 --memo "Logo design, November"
 ```
 
-Send an invoice from the command line:
+```
+Accepted: NSD-001 is ready to be paid (id ebbc9bf6-5df9-4097-b97c-9db5b3f6f03a).
+```
+
+The same bill sent twice, over the limit, or asking for another address comes back `Refused (R5)`, `Refused (R6)` or `Refused (R1)`. `check <id>` follows a bill to `paid`.
+
+**From Claude or any MCP client:** the agent is also an MCP server with three tools, `check_setup`, `send_invoice` and `check_invoice`:
 
 ```bash
-WARDPAY_URL=https://your-customer.example VENDOR_OWNER=0x… VENDOR_AGENT_KEY=… node apps/vendor-agent/dist/cli.js send --invoice INV-42 --amount 120.00 --memo "November hosting" --to <customer-payer-id>
+claude mcp add wardpay-vendor -e WARDPAY_VENDOR_ENV=/absolute/path/my-billing-agent/.env -- node /absolute/path/Wardpay/apps/vendor-agent/dist/mcp.js
 ```
 
-`--to` is the customer's payer ID, shown at the top of their Wardpay inbox. Leave it out to bill the server's own company.
-
-**As an MCP server**, for Claude or any MCP client, it offers two tools: `send_invoice` and `check_invoice`. Register it with Claude Code:
-
-```bash
-claude mcp add wardpay-vendor -e WARDPAY_URL=… -e VENDOR_OWNER=… -e VENDOR_AGENT_KEY=… -- node /absolute/path/apps/vendor-agent/dist/mcp.js
-```
+Then ask Claude: "Check my Wardpay setup", or "Send Night Owl Bakery invoice NSD-002 for $120, November hosting."
 
 ## API
 

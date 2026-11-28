@@ -82,7 +82,7 @@ export default async function Home() {
             {
               href: '/vendor',
               title: 'I send bills',
-              body: 'Register where you get paid, once. Your billing agent then sends invoices that customers can trust.',
+              body: 'Register where you get paid, once. Then your billing agent sends invoices from the command line or from Claude.',
               cta: 'Go to Get paid',
             },
           ].map((d) => (
@@ -125,6 +125,62 @@ export default async function Home() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section
+        className="grid gap-10 border-t border-rule py-12 lg:grid-cols-[1fr_1.2fr]"
+        aria-labelledby="agents-title"
+      >
+        <div>
+          <h2 id="agents-title" className="text-2xl font-extrabold tracking-tight">
+            Agents on both sides of the bill
+          </h2>
+          <p className="mt-3 max-w-md leading-relaxed text-ink-soft">
+            The vendor runs the <strong className="text-ink">Wardpay vendor agent</strong>: a command-line
+            tool and an MCP server, so an assistant like Claude can send bills for them. It signs each bill
+            with a billing-agent key that can never change where the money goes, and gets an answer straight
+            back.
+          </p>
+          <p className="mt-3 max-w-md leading-relaxed text-ink-soft">
+            The paying company runs <strong className="text-ink">Wardpay</strong>: it checks every bill, and
+            pays the approved ones through HSP after one signature.
+          </p>
+          <a
+            href="https://github.com/Investorquab/Wardpay/tree/main/apps/vendor-agent#readme"
+            className="mt-5 inline-block font-semibold text-approve hover:underline"
+          >
+            Set up the vendor agent
+          </a>
+        </div>
+        <div className="min-w-0 space-y-4">
+          <figure className="overflow-hidden rounded border border-rule bg-ink text-[13px] leading-relaxed text-paper">
+            <figcaption className="border-b border-paper/15 px-4 py-2 text-paper/70">
+              Vendor’s terminal
+            </figcaption>
+            <pre className="overflow-x-auto px-4 py-3 font-mono">
+              <code>
+                {`$ wardpay-vendor send --invoice NSD-001 --amount 42.50
+Accepted: NSD-001 is ready to be paid.
+
+$ wardpay-vendor send --invoice NSD-002 --amount 42.50 \\
+    --pay-to-override 0x7d2E…c41A
+Refused (R1): Asks to pay 0x7d2E…c41A, but the vendor’s
+registered address is 0xC3da…FcB2.`}
+              </code>
+            </pre>
+          </figure>
+          <figure className="sheet p-4 text-[15px]">
+            <figcaption className="text-sm text-ink-soft">The same agent, from Claude</figcaption>
+            <p className="mt-2">
+              <span className="font-semibold">You:</span> Bill Night Owl Bakery $120 for November hosting.
+            </p>
+            <p className="mt-1">
+              <span className="font-semibold">Claude</span>{' '}
+              <span className="text-ink-soft">(send_invoice):</span> Accepted. NSD-003 is ready for the
+              customer to pay.
+            </p>
+          </figure>
+        </div>
       </section>
 
       <section className="grid gap-10 border-t border-rule py-12 lg:grid-cols-[1fr_1.3fr]">

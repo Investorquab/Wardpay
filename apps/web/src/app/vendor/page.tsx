@@ -96,6 +96,18 @@ export default function VendorPage() {
           ],
         ]}
       />
+      <p className="-mt-2 mb-6 text-sm text-ink-soft">
+        Before you register, create your billing agent’s key with <code>wardpay-vendor init</code>: it prints
+        the agent address to paste below.{' '}
+        <a
+          className="font-semibold text-approve underline-offset-4 hover:underline"
+          href="https://github.com/Investorquab/Wardpay/tree/main/apps/vendor-agent#readme"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Vendor agent setup guide
+        </a>
+      </p>
 
       {!address ? (
         <div className="sheet mt-8 flex flex-wrap items-center gap-4 p-5">
@@ -110,7 +122,7 @@ export default function VendorPage() {
             You’re registered. Next: give customers your owner address above, and send bills with the{' '}
             <a
               className="font-semibold underline"
-              href="https://github.com/Investorquab/Wardpay#the-vendor-agent"
+              href="https://github.com/Investorquab/Wardpay/tree/main/apps/vendor-agent#readme"
               target="_blank"
               rel="noreferrer"
             >

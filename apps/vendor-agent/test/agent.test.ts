@@ -1,8 +1,12 @@
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { recoverTermsSigner } from '@wardpay/core';
 import { getAddress, type PublicClient } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
-import { buildSignedTerms, parseUsd, readEnv, VendorAgent } from '../src/agent.js';
+import { buildSignedTerms, checkSetup, parseUsd, readEnv, VendorAgent } from '../src/agent.js';
+import { initEnvFile, loadEnvFile } from '../src/setup.js';
 
 const agentKey = generatePrivateKey();
 const owner = privateKeyToAccount(generatePrivateKey()).address;
@@ -104,5 +108,66 @@ describe('vendor agent', () => {
     const r = await agent.send({ invoiceId: 'INV-9', amountUsd: '12.00', memo: 'x' });
     expect(r.accepted).toBe(true);
     expect(calls).toEqual(['GET http://wardpay.test/api/config', 'POST http://wardpay.test/api/terms']);
+  });
+});
+
+describe('setup', () => {
+  const okFetch = (async () =>
+    new Response(JSON.stringify({ ...payerCfg }), { status: 200 })) as unknown as typeof fetch;
+
+  it('reports a complete setup as ready', async () => {
+    const checks = await checkSetup(env, okFetch, () => fakeClient(true));
+    expect(checks.every((c) => c.ok)).toBe(true);
+    expect(checks.map((c) => c.label).join(' ')).toContain('Studio Hosting');
+  });
+
+  it('says what to do when the vendor is not registered', async () => {
+    const checks = await checkSetup(env, okFetch, () => fakeClient(false));
+    const bad = checks.find((c) => !c.ok);
+    expect(bad?.label).toContain('not registered');
+    expect(bad?.fix).toContain('/vendor');
+  });
+
+  it('notices when this agent key is not the registered one', async () => {
+    const other = { ...env, agentKey: generatePrivateKey() };
+    const checks = await checkSetup(other, okFetch, () => fakeClient(true));
+    expect(checks.find((c) => !c.ok)?.label).toContain('not your registered billing agent');
+  });
+
+  it('notices a missing payout for the customer’s chain', async () => {
+    const sepolia = (async () =>
+      new Response(JSON.stringify({ ...payerCfg, payChainId: 11155111 }), {
+        status: 200,
+      })) as unknown as typeof fetch;
+    const checks = await checkSetup(env, sepolia, () => fakeClient(true));
+    expect(checks.find((c) => !c.ok)?.label).toContain('no payout address');
+  });
+
+  it('reports a server that does not answer', async () => {
+    const down = (async () => {
+      throw new Error('ECONNREFUSED');
+    }) as unknown as typeof fetch;
+    const checks = await checkSetup(env, down, () => fakeClient(true));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.ok).toBe(false);
+  });
+
+  it('init writes a private .env with a new key, never returns the key, and keeps it on a second run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wardpay-vendor-'));
+    const path = join(dir, '.env');
+    const first = initEnvFile(path, { url: 'https://pay.example/', owner, customer: 'night-owl' });
+    expect(first.created).toBe(true);
+    expect(JSON.stringify(first)).not.toMatch(/0x[0-9a-fA-F]{64}/);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('WARDPAY_URL=https://pay.example\n');
+    expect(text).toContain('WARDPAY_CUSTOMER=night-owl');
+    const second = initEnvFile(path, { url: 'https://pay.example', owner });
+    expect(second.created).toBe(false);
+    expect(second.agentAddress).toBe(first.agentAddress);
+    delete process.env.WARDPAY_CUSTOMER;
+    loadEnvFile(path);
+    expect(process.env.WARDPAY_CUSTOMER).toBe('night-owl');
+    delete process.env.WARDPAY_CUSTOMER;
   });
 });
