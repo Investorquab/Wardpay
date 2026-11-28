@@ -1,22 +1,33 @@
 # Wardpay
 
+[![CI](https://github.com/Investorquab/Wardpay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Investorquab/Wardpay/actions/workflows/ci.yml)
+![Tests: 123](https://img.shields.io/badge/tests-123_passing-2048a8)
+![HSP: live](https://img.shields.io/badge/HSP-live_payments-2048a8)
+![Network: testnet](https://img.shields.io/badge/network-HSK_testnet_%2B_Sepolia-a56a12)
+![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
+
+**Live demo:** [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) · **For judges:** [the 1-minute path and the claims table](#for-judges) · [한국어](#한국어-요약) · [中文](#中文摘要)
+
 **The payment agent that pays the vendor, not the impostor.** Vendors' billing agents send Wardpay signed payment terms, and it pays them through HashKey's HSP, but only to the payout address the vendor registered on HSK Chain. Changing that address takes 72 hours, in public.
+
+> Most safeguards for agent payments check **what the payer's agent signs**. Wardpay also checks **who gets paid**, against a record only the vendor can change, slowly and in public.
 
 Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A2A Settlement (HSP)**. The payee registry runs on HSK Chain (testnet 133; the contract deploys to mainnet 177 too). Payments settle through HSP in Circle's test USDC on Ethereum Sepolia, the test USDC the hackathon provides; HSK testnet USDC works too (`PAY_CHAIN_ID=133`).
 
 ![Wardpay: a forged invoice, stamped refused](docs/screenshots/landing.jpg)
 
-|                   |                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`            |
-| **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                     |
-| **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                             |
-| **Tests**         | 120 automated tests: core rules 56, HSP client 10, contract 15, payer service 28, vendor agent 11 (`pnpm check`)                                           |
-| **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                 |
-| **Status**        | Works end to end with HSP simulated (clearly labelled). Live HSP calls wait for the HSP team to allowlist the server's IP. See [Limitations](#limitations) |
+|                   |                                                                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`                                                                                                                        |
+| **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                                                                                                                                 |
+| **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                                                                                                                                         |
+| **Tests**         | 123 automated tests: core rules 58, HSP client 10, contract 15, payer service 29, vendor agent 11 (`pnpm check`)                                                                                                                                                       |
+| **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                                                                                                                             |
+| **Status**        | Live: payments settle through HSP's QA gateway in test USDC on Ethereum Sepolia, checked on chain ([first payment](https://sepolia.etherscan.io/tx/0xf0d15ce8994bd8342fa7daafd2ec56ed7ab53e96774a1ac739597e67303bf9da)). Testnet only. See [Limitations](#limitations) |
 
 ## Contents
 
+- [For judges](#for-judges)
 - [Why this exists](#why-this-exists)
 - [What it does](#what-it-does)
 - [Try it yourself](#try-it-yourself)
@@ -32,6 +43,38 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 - [Repository layout](#repository-layout)
 - [Limitations](#limitations)
 - [Credits and licence](#credits-and-licence)
+- [한국어 요약](#한국어-요약) · [中文摘要](#中文摘要)
+
+## For judges
+
+**One minute, no wallet:** open [Pay bills](https://185-7-81-139.sslip.io/app) and press the buttons under "Send a test invoice". The genuine invoice is Approved; each attack is Refused with the rule it broke. Longer paths are in [Try it yourself](#try-it-yourself).
+
+### Claims and how to check them
+
+| Claim                                                                         | Status                         | How to check                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real payments settle through HSP Agentic Payment and are credited to the team | **Verified live**              | [Sepolia tx](https://sepolia.etherscan.io/tx/0xf0d15ce8994bd8342fa7daafd2ec56ed7ab53e96774a1ac739597e67303bf9da): USDC from the payer to the vendor's registered address, sent by HSP's gateway. Wardpay recorded `payment-safe`, checked on chain, `attribution_verified: true` |
+| Money only goes to the address the vendor registered                          | **Verified live and in tests** | Demo button "Swapped payout address" (R1); the vendor agent's `--pay-to-override` is refused on the live site; `apps/web/test/services.test.ts`                                                                                                                                  |
+| A payout change waits 72 hours, in public                                     | **Verified in tests**          | `contracts/test/PayeeRegistry.test.ts`: not payable before the delay, payable after, cancellable                                                                                                                                                                                 |
+| HSP's prepared payment is checked field by field before signing (R9)          | **Verified in tests and live** | `packages/core/test/prepared.test.ts`; demo button "Tampered gateway"; the live payment passed through it                                                                                                                                                                        |
+| The payer needs no gas                                                        | **Verified live**              | The transaction's sender is HSP's gateway, not the payer                                                                                                                                                                                                                         |
+| A company's invoices are visible only to its team wallets                     | **Verified live and in tests** | Create a company, then open its inbox in a private window: "Sign in…" (401)                                                                                                                                                                                                      |
+| The vendor agent works from the command line and as an MCP server             | **Verified live**              | [Vendor agent guide](apps/vendor-agent/README.md); `status`, `send` and the MCP tools were run against the live site on 28 Nov 2026                                                                                                                                              |
+| No AI model decides whether or where to pay                                   | **Reproducible**               | The payment path (`packages/core`, `apps/web/src/server`) has no model or LLM dependency                                                                                                                                                                                         |
+| 123 automated tests pass                                                      | **Reproducible**               | `pnpm check`, also run by CI on every push                                                                                                                                                                                                                                       |
+| Independent security audit                                                    | **Not claimed**                | Not audited by a third party                                                                                                                                                                                                                                                     |
+| Mainnet                                                                       | **Not claimed**                | Testnet only, as the organisers asked                                                                                                                                                                                                                                            |
+
+### Self-check against the judging criteria
+
+| Criterion          | Our answer                                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Track fit**      | A payment agent on HSP Agentic Payment (create_order → prepare_payment → wallet signs EIP-3009 → finalize → submit → query), plus a vendor-side agent. Agents on both sides of an A2A bill |
+| **Completeness**   | Live site, live HSP payments checked on chain, on-chain registry on HSK testnet, company sign-in, vendor approvals, ledger export, a vendor agent CLI and MCP server, a deploy kit         |
+| **Solution value** | Stops the most common payment fraud, the swapped payee, in the form it takes when agents pay agents. The registry is a public contract any wallet or agent can query                       |
+| **Authenticity**   | Every claim above has a check. Simulated HSP is labelled wherever it appears; limits are listed below                                                                                      |
+| **Code quality**   | TypeScript strict, amounts as bigint, strict input checks, fixed rules in one package, 123 tests, CI                                                                                       |
+| **Team**           | Solo builder, AI-assisted                                                                                                                                                                  |
 
 ## Why this exists
 
@@ -286,7 +329,7 @@ docs/screenshots/     images used here
 
 ## Limitations
 
-- **HSP is simulated until the HSP team allowlists the server.** Every screen in simulation says so, and no simulated payment counts in the "live" numbers. The rules, the registry and the signatures are real in both modes.
+- **Live HSP needs an allowlisted server.** HSP only answers IPs its team has allowlisted, so a local copy runs HSP simulated. Every screen in simulation says so, and no simulated payment counts in the "live" numbers. The public demo server is allowlisted and pays for real on testnet.
 - **Testnet only for now.** The organisers asked for no mainnet during the hackathon. The testnet registry address is listed under Deploy once the live deployment is final.
 - **Two networks.** Vendors' payout addresses are registered on HSK Chain; the test payments settle on Ethereum Sepolia, because that is where the hackathon's test USDC is. A vendor registers a payout route for each chain and token it accepts.
 - **The first registration is trusted on first use.** A payer adds a vendor by its owner address, received from the vendor once, the way a bank payee is added. Wardpay can't stop someone from tricking a payer at that first step.
@@ -304,3 +347,25 @@ docs/screenshots/     images used here
   - [Hardhat](https://hardhat.org) (MIT), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT), Tailwind CSS (MIT).
 - Font: Public Sans (SIL Open Font License).
 - Licence: [MIT](LICENSE).
+
+## 한국어 요약
+
+**Wardpay는 가짜 청구서에 돈을 보내지 않는 결제 에이전트입니다.**
+
+- 판매자는 자기 지갑으로 HSK Chain의 공개 레지스트리에 수취 주소를 한 번 등록합니다. 주소를 바꾸려면 72시간 동안 공개적으로 기다려야 합니다.
+- 판매자의 청구 에이전트가 서명한 청구서가 들어오면, Wardpay는 고정된 10가지 규칙(R1–R10)으로 검사하고, 레지스트리에 등록된 주소로만 HSP를 통해 결제합니다.
+- 청구 에이전트의 키가 도난당해도 "새 계좌로 보내 주세요" 같은 청구서는 거절됩니다(R1). HSP가 준비한 서명 데이터도 서명 전에 한 항목씩 대조합니다(R9).
+- 돈이 어디로 갈지는 어떤 AI 모델도 정하지 않습니다. 규칙 하나라도 거절하면 결제되지 않습니다.
+- 데모: [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) (지갑 없이 1분). HSP Agentic Payment를 통한 실결제(이더리움 Sepolia의 테스트 USDC)는 온체인에서 확인했습니다.
+- 테스트넷 전용이며, 제3자 보안 감사는 받지 않았습니다.
+
+## 中文摘要
+
+**Wardpay 是一个只向供应商登记地址付款的支付代理。**
+
+- 供应商用自己的钱包，在 HSK Chain 的公开登记合约中登记一次收款地址。任何修改都要公开等待 72 小时。
+- 供应商的计费代理签名的账单到达后，Wardpay 用 10 条固定规则（R1–R10）检查，并且只通过 HSP 向登记的地址付款。
+- 即使计费代理的密钥被盗，“请付到新账户”的账单也会被拒绝（R1）。签名前还会逐项核对 HSP 准备的支付数据（R9）。
+- 付款去向不由任何 AI 模型决定。任何一条规则拒绝，就不会付款。
+- 演示：[185-7-81-139.sslip.io](https://185-7-81-139.sslip.io)（无需钱包，一分钟）。通过 HSP Agentic Payment 的真实付款（以太坊 Sepolia 测试 USDC）已在链上确认。
+- 仅限测试网，尚未经过第三方安全审计。

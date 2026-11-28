@@ -99,6 +99,11 @@ export default async function Home() {
 
       <section id="how" className="scroll-mt-6 border-t border-rule py-12">
         <h2 className="text-2xl font-extrabold tracking-tight">How a bill gets paid</h2>
+        <p className="mt-3 max-w-2xl leading-relaxed text-ink-soft">
+          Most safeguards for agent payments check what the payer’s agent signs. Wardpay also checks{' '}
+          <strong className="text-ink">who gets paid</strong>, against a record only the vendor can change,
+          slowly and in public.
+        </p>
         <ol className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {[
             [
