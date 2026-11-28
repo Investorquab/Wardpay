@@ -47,9 +47,12 @@ export async function readJson(request: Request, maxBytes = 16_384): Promise<unk
 
 const buckets = new Map<string, { tokens: number; at: number }>();
 
-/** A small per-IP token bucket. Behind the reverse proxy the client IP is in X-Forwarded-For. */
+/**
+ * A small per-IP token bucket. Behind the reverse proxy the client IP is the LAST X-Forwarded-For
+ * entry, the one our proxy added; earlier entries come from the client and can be anything.
+ */
 export function rateLimit(request: Request, key: string, perMinute: number): void {
-  const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0]?.trim() || 'local';
+  const ip = (request.headers.get('x-forwarded-for') ?? '').split(',').pop()?.trim() || 'local';
   const id = `${key}:${ip}`;
   const now = Date.now();
   const b = buckets.get(id) ?? { tokens: perMinute, at: now };
@@ -58,7 +61,10 @@ export function rateLimit(request: Request, key: string, perMinute: number): voi
   if (b.tokens < 1) throw new UserError('Too many requests. Try again in a minute.', 429);
   b.tokens -= 1;
   buckets.set(id, b);
-  if (buckets.size > 10_000) buckets.clear();
+  // Bound memory without resetting everyone's limits: drop buckets idle for over a minute (full again).
+  if (buckets.size > 10_000) {
+    for (const [k, v] of buckets) if (now - v.at > 60_000) buckets.delete(k);
+  }
 }
 
 /** Parse a "500" or "500.00" dollar amount into cents. */

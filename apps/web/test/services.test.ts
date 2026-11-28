@@ -433,3 +433,15 @@ describe('security: one invoice is paid at most once', () => {
     expect(hsp.submittedCount()).toBe(1);
   });
 });
+
+describe('security: rate limits', () => {
+  it('can’t be dodged by putting fake addresses in front of X-Forwarded-For', async () => {
+    const { rateLimit } = await import('../src/server/http');
+    const req = (fake: string) =>
+      new Request('http://wardpay.test/api/terms', {
+        headers: { 'x-forwarded-for': `${fake}, 203.0.113.9` },
+      });
+    for (let i = 0; i < 3; i++) rateLimit(req(`10.0.0.${i}`), 'xff-test', 3);
+    expect(() => rateLimit(req('10.0.0.99'), 'xff-test', 3)).toThrow(/Too many/);
+  });
+});
