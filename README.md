@@ -6,7 +6,7 @@
 ![Network: testnet](https://img.shields.io/badge/network-HSK_testnet_%2B_Sepolia-a56a12)
 ![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Live demo:** [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) · **For judges:** [the 1-minute path and the claims table](#for-judges) · [한국어](#한국어-요약) · [中文](#中文摘要)
+**Live demo:** [185-7-81-139.sslip.io](https://185-7-81-139.sslip.io) · **[11/11 live HSP payments](#live-proof)** · **For judges:** [the 1-minute path and the claims table](#for-judges) · [한국어](#한국어-요약) · [中文](#中文摘要)
 
 **The payment agent that pays the vendor, not the impostor.** Vendors' billing agents send Wardpay signed payment terms, and it pays them through HashKey's HSP, but only to the payout address the vendor registered on HSK Chain. Changing that address takes 72 hours, in public.
 
@@ -16,17 +16,18 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 
 ![Wardpay: a forged invoice, stamped refused](docs/screenshots/landing.jpg)
 
-|                   |                                                                                                                                                                                                                                                                        |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`                                                                                                                        |
-| **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                                                                                                                                 |
-| **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                                                                                                                                         |
-| **Tests**         | 123 automated tests: core rules 58, HSP client 10, contract 15, payer service 29, vendor agent 11 (`pnpm check`)                                                                                                                                                       |
-| **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                                                                                                                             |
-| **Status**        | Live: payments settle through HSP's QA gateway in test USDC on Ethereum Sepolia, checked on chain ([first payment](https://sepolia.etherscan.io/tx/0xf0d15ce8994bd8342fa7daafd2ec56ed7ab53e96774a1ac739597e67303bf9da)). Testnet only. See [Limitations](#limitations) |
+|                   |                                                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Payment rail**  | HSP Agentic Payment (MCP): `create_order` → `prepare_payment` → wallet signs EIP-3009 → `finalize_payment` → `submit_payment` → `query_payment`                                         |
+| **On chain**      | `PayeeRegistry` (Solidity 0.8.28): payout routes per vendor, 72-hour public delay on changes, `isPayable()` for anyone                                                                  |
+| **Refusal rules** | 10 rules in code (R1–R10). Any refusal wins; no model decides where money goes                                                                                                          |
+| **Tests**         | 123 automated tests: core rules 58, HSP client 10, contract 15, payer service 29, vendor agent 11 (`pnpm check`)                                                                        |
+| **Agents**        | Payer side: the Wardpay server. Vendor side: a CLI and an MCP server (`apps/vendor-agent`)                                                                                              |
+| **Status**        | Live: payments settle through HSP's QA gateway in test USDC on Ethereum Sepolia, checked on chain ([11 of 11 payment-safe](#live-proof)). Testnet only. See [Limitations](#limitations) |
 
 ## Contents
 
+- [Live proof](#live-proof)
 - [For judges](#for-judges)
 - [Why this exists](#why-this-exists)
 - [What it does](#what-it-does)
@@ -44,6 +45,29 @@ Built for the **HSK Chain Horizon Hackathon, Seoul**, track **Agent Payments & A
 - [Limitations](#limitations)
 - [Credits and licence](#credits-and-licence)
 - [한국어 요약](#한국어-요약) · [中文摘要](#中文摘要)
+
+## Live proof
+
+**11 of 11 real payments reached `payment-safe` through HSP Agentic Payment** (HSP's QA gateway, 28 Nov 2026), each one checked on chain by Wardpay and credited to the team (`attribution_verified: true`). Every transfer below was also checked independently from a public Sepolia node: status success, sent by HSP's gateway (`0x85af…f500`, so the payer paid no gas), USDC from the payer to the demo vendor's **registered** payout address.
+
+| #   | Transaction (Ethereum Sepolia)                                                                                                        | USDC paid (0.10 bill + HSP fee) | Time to payment-safe |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------- |
+| 1   | `0xf0d15ce8…3bf9da` ([Etherscan](https://sepolia.etherscan.io/tx/0xf0d15ce8994bd8342fa7daafd2ec56ed7ab53e96774a1ac739597e67303bf9da)) | 0.100021                        | 207 s                |
+| 2   | `0xa43ef34d…9967eb` ([Etherscan](https://sepolia.etherscan.io/tx/0xa43ef34df0ef9883c940cc5d73d68259bb80f5bdd8d4709776a86fb7619967eb)) | 0.100011                        | 187 s                |
+| 3   | `0x0260c555…e4125b` ([Etherscan](https://sepolia.etherscan.io/tx/0x0260c5558264f28dd864e6768d3636df8b13ced138eb044e3cd98adb58e4125b)) | 0.100021                        | 200 s                |
+| 4   | `0x19d27a18…f497d1` ([Etherscan](https://sepolia.etherscan.io/tx/0x19d27a1857543a67c86f82a1204fd2b53b28f6fe80299000bacb6f5714f497d1)) | 0.100021                        | 163 s                |
+| 5   | `0xafff1a18…eb0345` ([Etherscan](https://sepolia.etherscan.io/tx/0xafff1a18e5aa328797084fb7906e3a34dab47e398b16c525c87f72e840eb0345)) | 0.100011                        | 172 s                |
+| 6   | `0xe88a19fb…25283e` ([Etherscan](https://sepolia.etherscan.io/tx/0xe88a19fb01deee65c7b215b3e7d59e4ff30fa203fe8f3068daf70564b525283e)) | 0.100011                        | 193 s                |
+| 7   | `0x87bd7154…cbafcc` ([Etherscan](https://sepolia.etherscan.io/tx/0x87bd7154228ae8642b2462e4f1232fa55097ded572c599220653d2e8ffcbafcc)) | 0.100021                        | 167 s                |
+| 8   | `0xb73045d8…3a25ec` ([Etherscan](https://sepolia.etherscan.io/tx/0xb73045d85c1d5a17e402d5b94914ea35357dd6e5751e2f459aa3e4744b3a25ec)) | 0.100011                        | 165 s                |
+| 9   | `0xa8c26116…360b93` ([Etherscan](https://sepolia.etherscan.io/tx/0xa8c261161e273d348062a27e064f59b2151d621ae730123475e1840c6f360b93)) | 0.100011                        | 168 s                |
+| 10  | `0x039db97c…bd1e1a` ([Etherscan](https://sepolia.etherscan.io/tx/0x039db97c7e910bcf0540c736343cca93033b8474fc1bc6086f12d1a2e6bd1e1a)) | 0.100011                        | 166 s                |
+| 11  | `0x7021775c…5d01d9` ([Etherscan](https://sepolia.etherscan.io/tx/0x7021775c696a0a13ed8d8cb4f800dbc9b7d3d85f7487ac2b7b9ca801ca5d01d9)) | 0.100011                        | 176 s                |
+
+- **Median time to `payment-safe`:** 172 s (fastest 163 s, slowest 207 s).
+- **Reconciled:** the payer sent 1.100161 USDC in total; the vendor's payout address received exactly 1.100161 USDC.
+- **Registry:** [`0x0bd073b6b1006dd8a7a043e8410106d751bf2daa`](https://testnet-explorer.hsk.xyz/address/0x0bd073b6b1006dd8a7a043e8410106d751bf2daa) on HSK Chain testnet (133), where the demo vendor's payout routes are registered.
+- **Team reporting name (HSP `merchant_name`):** `Wardpay`.
 
 ## For judges
 
