@@ -58,7 +58,8 @@ All fixes have regression tests in the project's own test suites, and the full c
 
 ## Not tested
 
-- **Active attacks on the live demo server or on HSP's QA environment.** None were run; the live site was used only for the normal flows the product is built for.
+- **Active attacks on HSP's QA environment.** None were run.
+- **The live demo server** was probed read-only, with the owner's permission (28 Nov 2026): `/.env`, `/.git/*`, the database and settings paths all return 404; HTTP redirects to HTTPS; HSTS, nosniff, no-framing, referrer and permissions headers are present; no source maps are served; CORS doesn't reflect foreign origins. Missing: a Content-Security-Policy, now added (`apps/web/next.config.ts`; no violations on any page). Whether the live proxy passes client-written `X-Forwarded-For` entries (F-2) couldn't be settled from the auditor's network, whose outbound traffic uses several addresses.
 - Denial of service and load.
 - Wallet software and browser extensions themselves.
 - Smart-contract wallets (EIP-1271) for sign-in: not supported, so not tested.
