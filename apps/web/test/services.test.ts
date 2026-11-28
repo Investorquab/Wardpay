@@ -541,3 +541,89 @@ describe('security: strangers can’t probe or flood a private company', () => {
     expect(wp.invoices(co.id)).toHaveLength(1);
   });
 });
+
+describe('security: “paid” needs proof', () => {
+  /** HSP in live mode, backed by the mock, with an optional lie in query_payment. */
+  function liveHsp(
+    lie?: (out: Record<string, unknown>, paymentRequestId: string) => Record<string, unknown>,
+  ) {
+    const real = hsp;
+    return {
+      mode: 'live' as const,
+      async callTool(name: Parameters<MockHspClient['callTool']>[0], args: Record<string, unknown>) {
+        const out = await real.callTool(name, args);
+        return name === 'query_payment' && lie ? lie(out, String(args.payment_request_id)) : out;
+      },
+    };
+  }
+  function freshWardpay(client: unknown) {
+    const db = new DatabaseSync(':memory:');
+    migrate(db);
+    wp = new Wardpay({ db, cfg, chain, hsp: client as MockHspClient, domain: DOMAIN, now: () => nowMs });
+    wp.payers.approveVendor('acme-studio', owner.address, 'Studio Hosting', 500_00n);
+  }
+
+  it('does not mark an invoice paid when the transfer can’t be found on chain', async () => {
+    freshWardpay(liveHsp());
+    chain.verifyTransfer = async () => false;
+    const inv = await wp.intake(await body(terms()));
+    const { start } = await payInFull(inv.id);
+    nowMs += 50;
+    const p = await wp.refreshPayment(start.paymentId);
+    expect(p.status).toBe('payment-safe');
+    expect(p.onchainVerified).toBe(false);
+    expect(wp.invoice(inv.id).status).not.toBe('paid');
+  });
+
+  it('does not accept one transaction as proof for two payments', async () => {
+    let firstTx = '';
+    freshWardpay(
+      liveHsp((out) => {
+        const pay = out.payment as Record<string, unknown>;
+        const tx = String(pay.tx_signature ?? '');
+        if (!tx) return out;
+        if (!firstTx) firstTx = tx;
+        return { ...out, payment: { ...pay, tx_signature: firstTx } };
+      }),
+    );
+    const a = await wp.intake(await body(terms()));
+    const b = await wp.intake(await body(terms()));
+    const pa = (await payInFull(a.id)).start;
+    const pb = (await payInFull(b.id)).start;
+    nowMs += 50;
+    expect((await wp.refreshPayment(pa.paymentId)).onchainVerified).toBe(true);
+    expect((await wp.refreshPayment(pb.paymentId)).onchainVerified).toBe(false);
+    expect(wp.invoice(b.id).status).not.toBe('paid');
+  });
+
+  it('an old failed payment can’t turn a paid invoice back into “to pay”', async () => {
+    const failing = new Set<string>();
+    freshWardpay(
+      liveHsp((out, id) =>
+        failing.has(id)
+          ? {
+              ...out,
+              status: 'payment-failed',
+              payment: { ...(out.payment as object), status: 'payment-failed' },
+            }
+          : out,
+      ),
+    );
+    const inv = await wp.intake(await body(terms()));
+    const first = await wp.startPayment(inv.id, payer.address);
+    const second = await wp.startPayment(inv.id, payer.address); // abandons the first
+    await wp.finishPayment(second.paymentId, await signStart(second));
+    nowMs += 50;
+    await wp.refreshPayment(second.paymentId);
+    expect(wp.invoice(inv.id).status).toBe('paid');
+    // An anonymous status call on the old payment, which HSP reports as failed.
+    const db = (wp as unknown as { deps: { db: DatabaseSync } }).deps.db;
+    const old = db.prepare('SELECT payment_request_id FROM payments WHERE id = ?').get(first.paymentId) as {
+      payment_request_id: string;
+    };
+    failing.add(old.payment_request_id);
+    db.prepare(`UPDATE payments SET status = 'payment-unknown' WHERE id = ?`).run(first.paymentId);
+    await wp.refreshPayment(first.paymentId).catch(() => undefined);
+    expect(wp.invoice(inv.id).status).toBe('paid');
+  });
+});

@@ -560,21 +560,30 @@ export class Wardpay {
     if (!p) throw new UserError('payment not found', 404);
     if (p.status === 'awaiting-signature' || p.status === 'abandoned' || p.status === 'submitting')
       return this.paymentView(p);
-    if (SUCCESS.has(p.status) && p.status === 'payment-finalized') return this.paymentView(p);
+    const live = p.hsp_mode === 'live';
+    if (p.status === 'payment-finalized' && (!live || p.onchain_verified === 1)) return this.paymentView(p);
 
     const s = await queryPayment(this.deps.hsp, p.payment_request_id, this.deps.cfg.merchantName);
     let onchain = p.onchain_verified;
-    if (SUCCESS.has(s.status) && s.txHash && p.hsp_mode === 'live' && onchain !== 1) {
+    if (SUCCESS.has(s.status) && s.txHash && live && onchain !== 1) {
+      // One transaction proves one payment: a hash already used by another payment doesn't count.
+      const reused = this.db
+        .prepare('SELECT 1 FROM payments WHERE tx_hash = ? AND id != ? LIMIT 1')
+        .get(s.txHash, p.id);
       const started = reviveStarted(p.started);
-      const ok = await this.deps.chain.verifyTransfer(s.txHash, {
-        token: getAddress(started.token.address),
-        from: getAddress(p.payer),
-        to: getAddress(p.pay_to),
-        value: BigInt(p.total_raw),
-      });
+      const ok =
+        !reused &&
+        (await this.deps.chain.verifyTransfer(s.txHash, {
+          token: getAddress(started.token.address),
+          from: getAddress(p.payer),
+          to: getAddress(p.pay_to),
+          value: BigInt(p.total_raw),
+        }));
       onchain = ok ? 1 : 0;
     }
-    const settled = SUCCESS.has(s.status) ? (p.settled_at ?? this.now()) : null;
+    // "Paid" needs proof: in live mode, HSP's word plus our own on-chain check of the transfer.
+    const proven = SUCCESS.has(s.status) && (!live || onchain === 1);
+    const settled = proven ? (p.settled_at ?? this.now()) : null;
     this.db
       .prepare(
         `UPDATE payments SET status = ?, status_reason = ?, tx_hash = ?, attribution_verified = ?, onchain_verified = ?,
@@ -582,17 +591,27 @@ export class Wardpay {
       )
       .run(
         s.status,
-        s.statusReason.slice(0, 300),
-        s.txHash,
+        (SUCCESS.has(s.status) && !proven
+          ? 'HSP reports this payment safe, but Wardpay has not found the transfer on chain yet.'
+          : s.statusReason
+        ).slice(0, 300),
+        onchain === 1 || !live ? s.txHash : (p.tx_hash ?? s.txHash),
         s.attributionVerified ? 1 : 0,
         onchain,
         settled,
         p.id,
       );
-    if (SUCCESS.has(s.status))
-      this.db.prepare(`UPDATE invoices SET status = 'paid' WHERE id = ?`).run(p.invoice);
-    if (FAILED.has(s.status))
-      this.db.prepare(`UPDATE invoices SET status = 'ready' WHERE id = ?`).run(p.invoice);
+    if (proven) this.db.prepare(`UPDATE invoices SET status = 'paid' WHERE id = ?`).run(p.invoice);
+    if (FAILED.has(s.status)) {
+      // Back to "to pay" only if nothing else is paying or has paid this invoice.
+      this.db
+        .prepare(
+          `UPDATE invoices SET status = 'ready' WHERE id = ? AND status = 'paying'
+           AND NOT EXISTS (SELECT 1 FROM payments o WHERE o.invoice = invoices.id AND o.id != ?
+             AND o.status NOT IN ('awaiting-signature', 'abandoned', 'payment-failed'))`,
+        )
+        .run(p.invoice, p.id);
+    }
     return this.paymentView(
       this.db.prepare('SELECT * FROM payments WHERE id = ?').get(p.id) as unknown as PaymentRow,
     );
